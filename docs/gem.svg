@@ -1,8 +1,10 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 80" width="80" height="80">
-  <title>parselly</title>
-  <path fill="#21a687" d="M22 4h36l19 23-6 33-31 18L9 60 3 27Z"/>
-  <path fill="#3bd892" d="M3 27 22 4h36l19 23-37-12Z"/>
-  <path fill="#187b77" d="M9 60 3 27l15 28 22 23Z"/>
-  <path fill="#29d196" d="m71 60 6-33-15 28-22 23Z"/>
-  <path d="M27 53Q16 29 56 24Q55 61 27 53ZM23 57l23-23M35 45v-8" fill="none" stroke="white" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="100" height="100" stroke-linecap="round" stroke-linejoin="round">
+  <title>parselly — Parsley leaves and a child combinator</title>
+  <path stroke="#288453" stroke-width="6" fill="none" d="M26 91 53 36M42 60 22 41M36 74 67 58"/>
+  <ellipse fill="#58B946" cx="30" cy="30" rx="14" ry="14"/>
+  <ellipse fill="#86BF3C" cx="16" cy="40" rx="11" ry="11"/>
+  <ellipse fill="#238A53" cx="54" cy="23" rx="17" ry="17"/>
+  <ellipse fill="#38AB4B" cx="75" cy="21" rx="12" ry="12"/>
+  <ellipse fill="#179867" cx="63" cy="36" rx="12" ry="12"/>
+  <path stroke="#247B78" stroke-width="9" fill="none" d="M62 54 84 68 62 82"/>
 </svg>
