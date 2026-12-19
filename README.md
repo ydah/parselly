@@ -1,4 +1,26 @@
-# Parselly [![Gem Version](https://badge.fury.io/rb/parselly.svg)](https://badge.fury.io/rb/parselly) [![CI](https://github.com/ydah/parselly/actions/workflows/test.yml/badge.svg)](https://github.com/ydah/parselly/actions/workflows/test.yml)
+<div align="center">
+
+# Parselly
+
+<p align="center">
+  <a href="https://rubygems.org/gems/parselly"><img src="https://img.shields.io/gem/v/parselly?style=flat-square&amp;label=gem&amp;color=319e8c&amp;logo=rubygems&amp;logoColor=white" alt="RubyGems version"></a>
+  <a href="https://rubygems.org/gems/parselly"><img src="https://img.shields.io/gem/dt/parselly?style=flat-square&amp;label=downloads&amp;color=4d69af" alt="Total RubyGems downloads"></a>
+  <a href="parselly.gemspec"><img src="https://img.shields.io/badge/Ruby-2.7%2B-cc342d?style=flat-square&amp;logo=ruby&amp;logoColor=white" alt="Ruby &gt;= 2.7"></a>
+  <a href="https://github.com/ydah/parselly/actions/workflows/test.yml"><img src="https://img.shields.io/github/actions/workflow/status/ydah/parselly/test.yml?style=flat-square&amp;branch=main&amp;label=CI" alt="CI status"></a>
+  <a href="https://rubygems.org/gems/parselly"><img src="https://img.shields.io/badge/license-MIT-356aa0?style=flat-square" alt="MIT license"></a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/ydah/parselly/actions/workflows/codeql.yml"><img src="https://img.shields.io/github/actions/workflow/status/ydah/parselly/codeql.yml?style=flat-square&amp;branch=main&amp;label=CodeQL" alt="CodeQL status"></a>
+  <a href="https://github.com/ydah/parselly/actions/workflows/zizmor.yml"><img src="https://img.shields.io/github/actions/workflow/status/ydah/parselly/zizmor.yml?style=flat-square&amp;branch=main&amp;label=zizmor" alt="zizmor status"></a>
+  <a href="https://github.com/ydah/parselly/issues"><img src="https://img.shields.io/github/issues/ydah/parselly?style=flat-square&amp;label=issues" alt="Open issues"></a>
+</p>
+
+<p align="center">
+  <a href="#installation">Installation</a> · <a href="#usage">Usage</a> · <a href="#development">Development</a> · <a href="#license">License</a>
+</p>
+
+</div>
 
 Pure Ruby CSS selector parser.
 
