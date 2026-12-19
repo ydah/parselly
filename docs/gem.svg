@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 80" width="80" height="80">
+  <title>parselly</title>
+  <path fill="#21a687" d="M22 4h36l19 23-6 33-31 18L9 60 3 27Z"/>
+  <path fill="#3bd892" d="M3 27 22 4h36l19 23-37-12Z"/>
+  <path fill="#187b77" d="M9 60 3 27l15 28 22 23Z"/>
+  <path fill="#29d196" d="m71 60 6-33-15 28-22 23Z"/>
+  <path d="M27 53Q16 29 56 24Q55 61 27 53ZM23 57l23-23M35 45v-8" fill="none" stroke="white" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
