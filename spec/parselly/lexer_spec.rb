@@ -206,6 +206,22 @@ RSpec.describe Parselly::Lexer do
     context 'position tracking' do
       let(:input) { "div\n.class" }
 
+      it 'keeps character columns and byte offsets separate on unmodified UTF-8 input' do
+        source = +"日本😀.card"
+        lexer = described_class.new(source)
+        source.clear
+        tokens = lexer.tokenize
+
+        expect(tokens[1].position).to include(column: 4, offset: 10)
+        expect(tokens.last.position).to include(column: 9, offset: 15, end_column: 9, end_offset: 15)
+      end
+
+      it 'keeps raw identifiers independent of edits to decoded values' do
+        identifier = described_class.new('article').tokenize.first.value
+        identifier.value.upcase!
+        expect(identifier.raw).to eq('article')
+      end
+
       it 'tracks line numbers' do
         tokens = lexer.tokenize
         expect(tokens[0][2]).to include(line: 1, column: 1, offset: 0)

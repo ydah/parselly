@@ -142,29 +142,35 @@ module Parselly
 
         start_position = current_position
 
-        if (token = scan_string(start_position))
-          type, value = token
-          @tokens << build_token(type, value, start_position)
-        elsif (value = scan_number)
-          @tokens << build_token(:NUMBER, value, start_position)
-        elsif (value = scan_identifier(start_position))
-          @tokens << build_token(:IDENT, value, start_position)
+        if (value = @scanner.scan(IDENTIFIER_REGEX))
+          update_position(value)
+          @tokens << build_token(:IDENT, Identifier.new(unescape_css(value), value), start_position)
         elsif (operator = @scanner.scan(OPERATOR_REGEX))
           @column += operator.length
           @tokens << build_token(TOKENS.fetch(operator), operator, start_position)
+        elsif (token = scan_string)
+          type, value = token
+          @tokens << build_token(type, value, start_position)
+        elsif (value = @scanner.scan(NUMBER_REGEX))
+          @column += value.length
+          @tokens << build_token(:NUMBER, value, start_position)
         else
           char = @scanner.getch
           raise_lexer_error("Unexpected character: #{char}", start_position)
         end
       end
 
-      @tokens << Token.new(type: false, value: nil, position: eof_position)
+      @tokens << build_token(false, nil, current_position)
       @tokens
     end
 
     private
 
     def preprocess_input(input)
+      if (input.encoding == Encoding::UTF_8 || input.ascii_only?) && !input.match?(/[\r\f\0]/)
+        return [input.dup, nil]
+      end
+
       output = +''
       offset_map = { 0 => 0 }
       chars = input.each_char.to_a
@@ -209,20 +215,17 @@ module Parselly
 
     def skip_ignored
       loop do
-        if @scanner.scan(WHITESPACE_REGEX)
-          update_position(@scanner.matched)
-        elsif @scanner.peek(2) == '/*'
-          unless @scanner.scan(COMMENT_REGEX)
-            raise_lexer_error('Unterminated comment', current_position)
-          end
-          update_position(@scanner.matched)
+        if (text = @scanner.scan(WHITESPACE_REGEX) || @scanner.scan(COMMENT_REGEX))
+          update_position(text)
+        elsif @scanner.match?(%r{/\*})
+          raise_lexer_error('Unterminated comment', current_position)
         else
           break
         end
       end
     end
 
-    def scan_string(position)
+    def scan_string
       quote = @scanner.scan(/["']/)
       return unless quote
 
@@ -237,34 +240,18 @@ module Parselly
         type = :BAD_STRING
       end
 
-      [type, TokenValue.new(value: unescape_css(raw), raw: raw, position: position, quote: quote)]
-    end
-
-    def scan_identifier(position)
-      return unless @scanner.scan(IDENTIFIER_REGEX)
-
-      ident = @scanner.matched
-      update_position(ident)
-      Identifier.new(unescape_css(ident), ident).tap { |identifier| identifier.position = position }
-    end
-
-    def scan_number
-      return unless @scanner.scan(NUMBER_REGEX)
-
-      num = @scanner.matched
-      update_position(num)
-      num
+      [type, TokenValue.new(value: unescape_css(raw), raw: raw, quote: quote)]
     end
 
     def update_position(text)
-      unless text.match?(/[\n\r\f]/)
-        @column += text.each_char.count
+      unless text.include?("\n")
+        @column += text.length
         return
       end
 
-      lines = text.split(/\r\n|[\n\r\f]/, -1)
+      lines = text.split("\n", -1)
       @line += lines.length - 1
-      @column = lines.last.each_char.count + 1
+      @column = lines.last.length + 1
     end
 
     def current_position
@@ -272,35 +259,24 @@ module Parselly
     end
 
     def original_offset(preprocessed_offset)
-      @offset_map.fetch(preprocessed_offset, preprocessed_offset)
+      @offset_map ? @offset_map.fetch(preprocessed_offset) : preprocessed_offset
     end
 
-    def build_token(type, value, start_position)
-      position = start_position.merge(
-        start_line: start_position[:line],
-        start_column: start_position[:column],
-        start_offset: start_position[:offset],
-        end_line: @line,
-        end_column: @column,
-        end_offset: original_offset(@scanner.pos)
-      )
+    def build_token(type, value, position)
+      position[:start_line] = position[:line]
+      position[:start_column] = position[:column]
+      position[:start_offset] = position[:offset]
+      position[:end_line] = @line
+      position[:end_column] = @column
+      position[:end_offset] = original_offset(@scanner.pos)
 
       value.position = position if value.respond_to?(:position=)
       Token.new(type: type, value: value, position: position)
     end
 
-    def eof_position
-      current_position.merge(
-        start_line: @line,
-        start_column: @column,
-        start_offset: original_offset(@scanner.pos),
-        end_line: @line,
-        end_column: @column,
-        end_offset: original_offset(@scanner.pos)
-      )
-    end
-
     def unescape_css(value)
+      return value.dup unless value.include?('\\')
+
       value.gsub(CSS_ESCAPE_REGEX) do
         hex = Regexp.last_match(1)
         hex ? decode_hex_escape(hex) : Regexp.last_match(2).to_s
