@@ -4,6 +4,12 @@ RSpec.describe Parselly::Node do
   let(:parser) { Parselly::Parser.new }
 
   describe '#initialize' do
+    it 'exposes an exclusive byte range only when both offsets are available' do
+      expect(described_class.new(:class_selector, 'x').source_range).to be_nil
+      expect(described_class.new(:class_selector, 'x', offset: 3).source_range).to be_nil
+      expect(described_class.new(:class_selector, 'x', start_offset: 3, end_offset: 5).source_range).to eq(3...5)
+    end
+
     it 'accepts position via keyword arguments' do
       node = Parselly::Node.new(:type_selector, 'div', line: 1, column: 2, offset: 3)
       expect(node.position).to eq({ line: 1, column: 2, offset: 3 })

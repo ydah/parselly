@@ -66,6 +66,46 @@ RSpec.describe Parselly::Parser do
       expect(value.position).to include(start_offset: 11, end_offset: 17)
     end
 
+    it 'slices complete nodes out of original selector bytes' do
+      input = "  svg|木#id.\\31 類[*|href^='あ' i]\r\n/* gap */ |*:hover::before  "
+      ast = parser.parse(input, freeze: true)
+      slices = ast.each.map { |node| input.byteslice(node.source_range) }
+
+      expect(slices).to eq([
+        input.strip, input.strip, "svg|木#id.\\31 類[*|href^='あ' i]", 'svg|木', '#id', '.\31 類',
+        "[*|href^='あ' i]", '*|href', '^=', "'あ'", "\r\n/* gap */ ", '|*:hover::before', '|*', ':hover', '::before'
+      ])
+      copy = ast.deep_dup
+      copy.find_all(:class_selector).first.value = 'new'
+      expect(copy.map(&:source_range)).to eq(ast.map(&:source_range))
+      copy.children.clear
+      expect(copy.source_range).to eq(ast.source_range)
+    end
+
+    it 'retains function delimiters, relative selectors and the original child index' do
+      input = "> a:nth-child(+2n - 1 of b, .c), + x:lang(ja, 'en')::part(icon label)"
+      ast = parser.parse(input, relative: true)
+      slices = ->(type) { ast.find_all(type).map { |node| input.byteslice(node.source_range) } }
+
+      expect(ast.source_range).to eq(0...input.bytesize)
+      expect(slices.call(:selector)).to eq(["> a:nth-child(+2n - 1 of b, .c)", "+ x:lang(ja, 'en')::part(icon label)"])
+      expect(slices.call(:pseudo_function)).to eq([':nth-child(+2n - 1 of b, .c)', ":lang(ja, 'en')"])
+      expect(slices.call(:nth_selector_argument)).to eq(['+2n - 1 of b, .c'])
+      expect(slices.call(:an_plus_b)).to eq(['+2n - 1'])
+      expect(slices.call(:pseudo_element_function)).to eq(['::part(icon label)'])
+      expect(slices.call(:argument)).to eq(['ja', "'en'", 'icon', 'label'])
+    end
+
+    it 'bounds recovered lists and prefixes by the surviving selectors' do
+      input = '??, .木, [x=], [a], div >'
+      ast = parser.parse(input, tolerant: true).ast
+      expect(input.byteslice(ast.source_range)).to eq('.木, [x=], [a]')
+      expect(ast.children.map { |child| input.byteslice(child.source_range) }).to eq(['.木', '[a]'])
+      prefix = '  a:has(> img) > '
+      partial = parser.parse(prefix, tolerant: true).ast
+      expect(prefix.byteslice(partial.source_range)).to eq('a:has(> img)')
+    end
+
     it 'raises Parselly::SyntaxError in strict mode' do
       expect { parser.parse('div >') }.to raise_error(Parselly::SyntaxError)
     end

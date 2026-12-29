@@ -113,11 +113,12 @@ module Parselly
     end
 
     attr_accessor :type, :value, :raw_value, :position, :namespace, :quote, :modifier, :prefix
-    attr_reader :children, :parent
+    attr_reader :children, :parent, :source_start_offset, :source_end_offset
 
     def initialize(type, value = nil, position = {}, raw_value: nil, line: nil, column: nil, offset: nil,
                    start_line: nil, start_column: nil, start_offset: nil,
                    end_line: nil, end_column: nil, end_offset: nil,
+                   source_start_offset: nil, source_end_offset: nil,
                    namespace: nil, quote: nil, modifier: nil, prefix: nil)
       @type = type
       @value = value
@@ -143,7 +144,13 @@ module Parselly
       resolved_position[:end_column] = end_column unless end_column.nil?
       resolved_position[:end_offset] = end_offset unless end_offset.nil?
       @position = resolved_position
+      @source_start_offset = source_start_offset || @position[:start_offset] || @position[:offset]
+      @source_end_offset = source_end_offset || @position[:end_offset]
       @descendants_cache = nil
+    end
+
+    def source_range
+      @source_start_offset...@source_end_offset if @source_start_offset && @source_end_offset
     end
 
     def children=(nodes)
@@ -515,6 +522,8 @@ module Parselly
           node.type,
           node.value.dup,
           node.position,
+          source_start_offset: node.source_start_offset,
+          source_end_offset: node.source_end_offset,
           raw_value: node.raw_value.dup,
           namespace: node.namespace.dup,
           quote: node.quote.dup,

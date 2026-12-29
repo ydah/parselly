@@ -20,40 +20,36 @@ rule
 
   selector_list
     : complex_selector (COMMA complex_selector)*
-      {
-        result = Node.new(:selector_list, nil, val[0].position)
-        result.add_child(val[0])
-        val[1].each { |pair| result.add_child(pair[1]) }
-      }
+      { result = selector_list_node(val[0], val[1]) }
     ;
 
   complex_selector
     : compound_selector (combinator compound_selector)*
       {
-        if val[1].empty?
-          result = val[0]
-        else
-          result = val[0]
-          val[1].each do |pair|
-            node = Node.new(:selector, nil, result.position)
-            node.add_child(result)
-            node.add_child(pair[0])
-            node.add_child(pair[1])
-            result = node
-          end
+        result = val[0]
+        val[1].each do |combinator, right|
+          node = Node.new(:selector, nil, result.position, source_end_offset: right.source_end_offset)
+          node.add_child(result)
+          node.add_child(combinator || descendant_node(result, right))
+          node.add_child(right)
+          result = node
         end
       }
     ;
 
   combinator
+    : explicit_combinator
+    | DESCENDANT
+      { result = nil }
+    ;
+
+  explicit_combinator
     : CHILD
       { result = Node.new(:child_combinator, '>', val[0].position) }
     | ADJACENT
       { result = Node.new(:adjacent_combinator, '+', val[0].position) }
     | SIBLING
       { result = Node.new(:sibling_combinator, '~', val[0].position) }
-    | DESCENDANT
-      { result = Node.new(:descendant_combinator, ' ', val[0].position) }
     | COLUMN
       { result = Node.new(:column_combinator, '||', val[0].position) }
     ;
@@ -61,7 +57,8 @@ rule
   compound_selector
     : simple_selector_head simple_selector_tail
       {
-        result = Node.new(:simple_selector_sequence, nil, val[0].position)
+        last = val[1].last || val[0]
+        result = Node.new(:simple_selector_sequence, nil, val[0].position, source_end_offset: last.source_end_offset)
         result.add_child(val[0])
         val[1].each { |sel| result.add_child(sel) } unless val[1].empty?
       }
@@ -90,6 +87,7 @@ rule
           :type_selector,
           val[2].value,
           val[0].position,
+          source_end_offset: val.last.position[:end_offset],
           raw_value: "#{val[0].raw}|#{val[2].raw}",
           namespace: val[0].value
         )
@@ -100,6 +98,7 @@ rule
           :type_selector,
           val[2].value,
           val[0].position,
+          source_end_offset: val.last.position[:end_offset],
           raw_value: "*|#{val[2].raw}",
           namespace: '*'
         )
@@ -110,6 +109,7 @@ rule
           :type_selector,
           val[1].value,
           val[0].position,
+          source_end_offset: val.last.position[:end_offset],
           raw_value: "|#{val[1].raw}",
           namespace: ''
         )
@@ -120,6 +120,7 @@ rule
           :universal_selector,
           '*',
           val[0].position,
+          source_end_offset: val.last.position[:end_offset],
           raw_value: "#{val[0].raw}|*",
           namespace: val[0].value
         )
@@ -130,6 +131,7 @@ rule
           :universal_selector,
           '*',
           val[0].position,
+          source_end_offset: val.last.position[:end_offset],
           raw_value: '*|*',
           namespace: '*'
         )
@@ -140,6 +142,7 @@ rule
           :universal_selector,
           '*',
           val[0].position,
+          source_end_offset: val.last.position[:end_offset],
           raw_value: '|*',
           namespace: ''
         )
@@ -161,12 +164,12 @@ rule
 
   id_selector
     : HASH IDENT
-      { result = Node.new(:id_selector, val[1].value, val[0].position, raw_value: val[1].raw) }
+      { result = prefixed_node(:id_selector, val, val[1]) }
     ;
 
   class_selector
     : DOT IDENT
-      { result = Node.new(:class_selector, val[1].value, val[0].position, raw_value: val[1].raw) }
+      { result = prefixed_node(:class_selector, val, val[1]) }
     ;
 
   attribute_selector
@@ -176,13 +179,15 @@ rule
           :attribute_selector,
           val[1].value,
           val[0].position,
+          source_end_offset: val.last.position[:end_offset],
           raw_value: val[1].raw_value,
           namespace: val[1].namespace
         )
       }
     | LBRACKET attribute_name attr_matcher attribute_value attr_modifier RBRACKET
       {
-        result = Node.new(:attribute_selector, nil, val[0].position, modifier: val[4])
+        result = Node.new(:attribute_selector, nil, val[0].position, modifier: val[4],
+                          source_end_offset: val.last.position[:end_offset])
         result.add_child(val[1])
         result.add_child(val[2])
         result.add_child(val[3])
@@ -200,6 +205,7 @@ rule
           :attribute,
           val[2].value,
           val[0].position,
+          source_end_offset: val.last.position[:end_offset],
           raw_value: "#{val[0].raw}|#{val[2].raw}",
           namespace: val[0].value
         )
@@ -210,6 +216,7 @@ rule
           :attribute,
           val[2].value,
           val[0].position,
+          source_end_offset: val.last.position[:end_offset],
           raw_value: "*|#{val[2].raw}",
           namespace: '*'
         )
@@ -220,6 +227,7 @@ rule
           :attribute,
           val[1].value,
           val[0].position,
+          source_end_offset: val.last.position[:end_offset],
           raw_value: "|#{val[1].raw}",
           namespace: ''
         )
@@ -262,24 +270,24 @@ rule
       {
         name = val[1].value
         node_type = LEGACY_PSEUDO_ELEMENT_NAMES.include?(pseudo_name(name)) ? :pseudo_element : :pseudo_class
-        result = Node.new(node_type, name, val[0].position, raw_value: val[1].raw, prefix: ':')
+        result = prefixed_node(node_type, val, val[1], ':')
       }
     | COLON IDENT LPAREN any_value RPAREN
       {
-        fn = Node.new(:pseudo_function, val[1].value, val[0].position, raw_value: val[1].raw, prefix: ':')
+        fn = prefixed_node(:pseudo_function, val, val[1], ':')
         fn.add_child(val[3])
         validate_pseudo_function!(fn)
         result = fn
       }
     | COLON LANG LPAREN language_range (COMMA language_range)* RPAREN
       {
-        result = Node.new(:pseudo_function, val[1].value, val[0].position, raw_value: val[1].raw, prefix: ':')
+        result = prefixed_node(:pseudo_function, val, val[1], ':')
         result.add_child(argument_node(val[3]))
         val[4].each { |pair| result.add_child(argument_node(pair[1])) }
       }
     | COLON IDENT_FUNCTION LPAREN IDENT RPAREN
       {
-        result = Node.new(:pseudo_function, val[1].value, val[0].position, raw_value: val[1].raw, prefix: ':')
+        result = prefixed_node(:pseudo_function, val, val[1], ':')
         result.add_child(argument_node(val[3]))
       }
     ;
@@ -291,17 +299,17 @@ rule
 
   pseudo_element_selector
     : COLON COLON IDENT
-      { result = Node.new(:pseudo_element, val[2].value, val[0].position, raw_value: val[2].raw, prefix: '::') }
+      { result = prefixed_node(:pseudo_element, val, val[2], '::') }
     | COLON COLON IDENT LPAREN any_value RPAREN
       {
-        fn = Node.new(:pseudo_element_function, val[2].value, val[0].position, raw_value: val[2].raw, prefix: '::')
+        fn = prefixed_node(:pseudo_element_function, val, val[2], '::')
         fn.add_child(val[4])
         validate_compound_argument!(fn) if pseudo_name(fn.value) == 'slotted'
         result = fn
       }
     | COLON COLON PART LPAREN IDENT (DESCENDANT IDENT)* RPAREN
       {
-        result = Node.new(:pseudo_element_function, val[2].value, val[0].position, raw_value: val[2].raw, prefix: '::')
+        result = prefixed_node(:pseudo_element_function, val, val[2], '::')
         result.add_child(argument_node(val[4]))
         val[5].each { |pair| result.add_child(argument_node(pair[1])) }
       }
@@ -321,7 +329,7 @@ rule
   nth_of_value
     : an_plus_b OF selector_list
       {
-        result = Node.new(:nth_selector_argument, nil, val[0].position)
+        result = Node.new(:nth_selector_argument, nil, val[0].position, source_end_offset: val[2].source_end_offset)
         result.add_child(val[0])
         result.add_child(val[2])
       }
@@ -329,15 +337,15 @@ rule
 
   an_plus_b
     : nth_integer
-      { result = Node.new(:an_plus_b, val[0].join, val[0].first.position) }
+      { result = an_plus_b_node(val[0]) }
     | nth_integer IDENT nth_offset?
-      { result = Node.new(:an_plus_b, val.join, val[0].first.position) }
+      { result = an_plus_b_node(val) }
     | NTH_IDENT nth_offset?
-      { result = Node.new(:an_plus_b, val.join, val[0].position) }
+      { result = an_plus_b_node(val) }
     | SIGN IDENT nth_offset?
-      { result = Node.new(:an_plus_b, val.join, val[0].position) }
+      { result = an_plus_b_node(val) }
     | IDENT nth_offset
-      { result = Node.new(:an_plus_b, val.join, val[0].position) }
+      { result = an_plus_b_node(val) }
     ;
 
   nth_integer
@@ -356,19 +364,15 @@ rule
 
   relative_selector_list
     : relative_selector (COMMA relative_selector)*
-      {
-        result = Node.new(:selector_list, nil, val[0].position)
-        result.add_child(val[0])
-        val[1].each { |pair| result.add_child(pair[1]) }
-      }
+      { result = selector_list_node(val[0], val[1]) }
     ;
 
   relative_selector
     : complex_selector
       { result = val[0] }
-    | combinator complex_selector
+    | explicit_combinator complex_selector
       {
-        result = Node.new(:selector, nil, val[0].position)
+        result = Node.new(:selector, nil, val[0].position, source_end_offset: val[1].source_end_offset)
         result.add_child(val[0])
         result.add_child(val[1])
       }
@@ -433,7 +437,7 @@ rescue Parselly::ParseError => e
 end
 
 def recover_selector_list(separators, errors)
-  result = nil
+  selectors = []
   start = 0
   separators << @tokens.length - 1
   separators.each do |index|
@@ -442,12 +446,15 @@ def recover_selector_list(separators, errors)
     start = index + 1
     begin
       parsed = parse_from_tokens(segment)
-      result ||= Node.new(:selector_list, nil, parsed.position)
-      result.add_child(parsed.children.first)
+      selectors << parsed.children.first
     rescue Parselly::ParseError => e
       errors << e.error
     end
   end
+  return if selectors.empty?
+
+  result = Node.new(:selector_list, nil, selectors.first.position, source_end_offset: selectors.last.source_end_offset)
+  selectors.each { |selector| result.add_child(selector) }
   result
 end
 
@@ -498,6 +505,32 @@ def parse_error(message, position)
     error[:end_column] = position[:end_column] if position.key?(:end_column)
     error[:end_offset] = position[:end_offset] if position.key?(:end_offset)
   end
+end
+
+def selector_list_node(first, rest)
+  last = rest.empty? ? first : rest.last[1]
+  list = Node.new(:selector_list, nil, first.position, source_end_offset: last.source_end_offset)
+  list.add_child(first)
+  rest.each { |pair| list.add_child(pair[1]) }
+  list
+end
+
+def descendant_node(left, right)
+  Node.new(:descendant_combinator, ' ', right.position,
+           source_start_offset: left.source_end_offset, source_end_offset: right.source_start_offset)
+end
+
+def prefixed_node(type, tokens, name, prefix = nil)
+  Node.new(type, name.value, tokens.first.position, source_end_offset: tokens.last.position[:end_offset],
+           raw_value: name.raw, prefix: prefix)
+end
+
+def an_plus_b_node(terms)
+  first = terms.first
+  first = first.first if first.is_a?(Array)
+  last = terms.last || terms[-2]
+  last = last.last if last.is_a?(Array)
+  Node.new(:an_plus_b, terms.join, first.position, source_end_offset: last.position[:end_offset])
 end
 
 def argument_node(token)
