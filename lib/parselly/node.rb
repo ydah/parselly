@@ -493,8 +493,8 @@ module Parselly
         else
           children.reverse_each { |child| stack << child }
         end
-      when :type_selector, :universal_selector
-        output << selector_name(mode)
+      when :type_selector, :universal_selector, :attribute
+        output << selector_name_for(self, mode)
       when :id_selector
         output << '#' << selector_identifier(mode)
       when :class_selector
@@ -517,7 +517,7 @@ module Parselly
         stack << children[1] << ' of ' << children[0]
       when :argument
         output << argument_selector(mode)
-      when :an_plus_b, :attribute, :value,
+      when :an_plus_b, :value,
            :equal_operator, :includes_operator, :dashmatch_operator,
            :prefixmatch_operator, :suffixmatch_operator, :substringmatch_operator
         output << value.to_s
@@ -639,7 +639,7 @@ module Parselly
 
     def build_attribute_selector(mode)
       if value
-        return "[#{attribute_name_for(self, mode)}]"
+        return "[#{selector_name_for(self, mode)}]"
       end
 
       attr_name = nil
@@ -649,7 +649,7 @@ module Parselly
       children.each do |child|
         case child.type
         when :attribute
-          attr_name = attribute_name_for(child, mode)
+          attr_name = selector_name_for(child, mode)
         when :equal_operator, :includes_operator, :dashmatch_operator,
              :prefixmatch_operator, :suffixmatch_operator, :substringmatch_operator
           operator = child.value
@@ -662,13 +662,14 @@ module Parselly
       operator && attr_value ? "[#{attr_name}#{operator}#{attr_value}#{modifier_part}]" : "[#{attr_name}]"
     end
 
-    def attribute_name_for(node, mode)
+    def selector_name_for(node, mode)
       return node.raw_value.to_s if mode == :preserve && node.raw_value
 
-      local = Parselly.sanitize(node.value.to_s)
+      local = node.type == :universal_selector ? '*' : Parselly.sanitize(node.value.to_s)
       return local if node.namespace.nil?
 
-      prefix = node.namespace == '*' ? '*' : Parselly.sanitize(node.namespace.to_s)
+      wildcard = node.namespace == '*' && !node.raw_value.to_s.match?(/\A\\(?:\*|0{0,4}2a\s?)\|/i)
+      prefix = wildcard ? '*' : Parselly.sanitize(node.namespace.to_s)
       "#{prefix}|#{local}"
     end
 
@@ -681,16 +682,6 @@ module Parselly
       end
 
       "\"#{escape_string(node.value.to_s)}\""
-    end
-
-    def selector_name(mode)
-      return raw_value.to_s if mode == :preserve && raw_value
-
-      local = value == '*' ? '*' : Parselly.sanitize(value.to_s)
-      return local if namespace.nil?
-
-      prefix = namespace == '*' ? '*' : Parselly.sanitize(namespace.to_s)
-      "#{prefix}|#{local}"
     end
 
     def selector_identifier(mode)
@@ -713,18 +704,12 @@ module Parselly
     end
 
     def escape_string(string, delimiter = '"')
-      string.each_char.with_object(+'') do |char, result|
+      escapes = delimiter == '"' ? /[\x00-\x1f\x7f"\\]/ : /[\x00-\x1f\x7f'\\]/
+      string.gsub(escapes) do |char|
         case char
-        when delimiter, '\\'
-          result << "\\#{char}"
-        when "\n"
-          result << '\\a '
-        when "\r"
-          result << '\\d '
-        when "\f"
-          result << '\\c '
-        else
-          result << char
+        when delimiter, '\\' then "\\#{char}"
+        when "\0" then "\uFFFD"
+        else Parselly.escaped_hex(char)
         end
       end
     end

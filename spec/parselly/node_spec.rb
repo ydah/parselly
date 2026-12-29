@@ -425,6 +425,32 @@ RSpec.describe Parselly::Node do
       expect(ast.to_selector).to eq('*')
     end
 
+    it 'keeps literal asterisks distinct from type and namespace wildcards' do
+      source = '\*, svg|\*, \*|a, \*|*, [\*|x], [\2A |x="yes"], *|*, *|a, [*|x]'
+      ast = parser.parse(source)
+      normalized = ast.to_selector
+
+      expect(normalized).to eq('\*, svg|\*, \*|a, \*|*, [\*|x], [\*|x="yes"], *|*, *|a, [*|x]')
+      expect(parser.parse(normalized).specificities).to eq(ast.specificities)
+      expect(ast.to_selector(mode: :preserve)).to eq(source)
+      expect(ast.find_all(:attribute).first.to_selector).to eq('\*|x')
+    end
+
+    it 'allows an escaped local name in a manually constructed wildcard namespace' do
+      node = described_class.new(:type_selector, '1st', raw_value: '\31 st', namespace: '*')
+      expect(node.to_selector).to eq('*|\31 st')
+    end
+
+    it 'escapes controls and the active delimiter in attributes and quoted arguments' do
+      source = %q([title="\1 \9 \a \d \c \1f \7f z"]:lang('q\'\a \7f "'))
+      ast = parser.parse(source)
+
+      expect(ast.to_selector).to eq(source)
+      expect(ast.to_selector(mode: :preserve)).to eq(source)
+      expect(parser.parse(ast.to_selector).attributes).to eq(ast.attributes)
+      expect(described_class.new(:argument, "a\0b", quote: '"').to_selector).to eq("\"a\uFFFDb\"")
+    end
+
     it 'converts a compound selector back to string' do
       ast = parser.parse('div.foo#bar')
       expect(ast.to_selector).to eq('div.foo#bar')
