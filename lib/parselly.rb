@@ -1,6 +1,5 @@
 # frozen_string_literal: true
 
-require 'strscan'
 require 'set'
 
 module Parselly
@@ -70,39 +69,13 @@ module Parselly
   def sanitize(selector)
     return selector.dup if selector.match?(/\A[a-zA-Z_][\w-]*\z/)
 
-    scanner = StringScanner.new(selector)
-    result = +''
-
-    # Special case: if the selector is of length 1 and
-    # the first character is `-`
-    return "\\#{selector}" if selector.length == 1 && scanner.peek(1) == '-'
-
-    until scanner.eos?
-      # NULL character (U+0000)
-      if scanner.scan(/\0/)
-        result << "\uFFFD"
-      # Control characters (U+0001 to U+001F, U+007F)
-      elsif scanner.scan(/[\x01-\x1F\x7F]/)
-        result << escaped_hex(scanner.matched)
-      # First character is a digit (U+0030 to U+0039)
-      elsif scanner.pos.zero? && scanner.scan(/\d/)
-        result << escaped_hex(scanner.matched)
-      # Second character is a digit and first is `-`
-      elsif scanner.pos == 1 && scanner.string.start_with?('-') && scanner.scan(/\d/)
-        result << escaped_hex(scanner.matched)
-      # Alphanumeric characters, `-`, `_`
-      elsif scanner.scan(/[a-zA-Z0-9\-_]/)
-        result << scanner.matched
-      # Non-ASCII characters are valid CSS identifier characters.
-      elsif scanner.scan(/[^\x00-\x7F]/)
-        result << scanner.matched
-      # Any other characters, escape them
-      elsif scanner.scan(/./)
-        result << "\\#{scanner.matched}"
+    selector.gsub(/\A-\z|\A\d|(?<=\A-)\d|[\x00-\x7F&&[^\w-]]/) do |char|
+      case char
+      when "\0" then "\uFFFD"
+      when /[0-9\x01-\x1F\x7F]/ then escaped_hex(char)
+      else "\\#{char}"
       end
     end
-
-    result
   end
 
   def escaped_hex(char)

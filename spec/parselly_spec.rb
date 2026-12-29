@@ -57,6 +57,16 @@ RSpec.describe Parselly do
       expect(Parselly.sanitize(input)).to eq(expected)
     end
 
+    it 'round-trips every ASCII character at the start and inside an identifier' do
+      (0..127).each do |codepoint|
+        ['', '-', 'a', '日本語'].each do |prefix|
+          input = "#{prefix}#{codepoint.chr}5"
+          selector = ".#{Parselly.sanitize(input)}"
+          expect(Parselly.parse(selector).classes).to eq([input.tr("\0", "\uFFFD")]), selector
+        end
+      end
+    end
+
     it 'returns empty string for empty input' do
       expect(Parselly.sanitize('')).to eq('')
     end
