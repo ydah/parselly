@@ -10,15 +10,16 @@ Gem::Specification.new do |spec|
 
   spec.summary = 'Pure Ruby CSS selector parser.'
   spec.description = 'Parselly is a pure Ruby CSS selector parser. Provides a simple and easy-to-use API for parsing CSS selectors.'
-  spec.homepage = 'https://github.com/ydah/parselly'
+  spec.homepage = 'https://ydah.github.io/parselly/'
   spec.license = 'MIT'
   spec.required_ruby_version = '>= 2.7'
 
+  repository = 'https://github.com/ydah/parselly'
   spec.metadata['homepage_uri']          = spec.homepage
-  spec.metadata['source_code_uri']       = spec.homepage
-  spec.metadata['documentation_uri']     = spec.homepage
-  spec.metadata['changelog_uri']         = "#{spec.homepage}/releases"
-  spec.metadata['bug_tracker_uri']       = "#{spec.homepage}/issues"
+  spec.metadata['source_code_uri']       = repository
+  spec.metadata['documentation_uri']     = "#{repository}#usage"
+  spec.metadata['changelog_uri']         = "#{repository}/releases"
+  spec.metadata['bug_tracker_uri']       = "#{repository}/issues"
   spec.metadata['rubygems_mfa_required'] = 'true'
 
   gemspec = File.basename(__FILE__)
