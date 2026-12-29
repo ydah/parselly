@@ -194,6 +194,20 @@ RSpec.describe Parselly::Parser do
     it 'rejects invalid known pseudo-function arguments' do
       expect { parser.parse(':nth-child(foo)') }.to raise_error(Parselly::SyntaxError)
     end
+
+    it 'recognizes the first of keyword only in a child index expression' do
+      ast = parser.parse(':Nth-Child(2n+1 OF of span), :is(div of article)')
+
+      expect(ast.to_selector).to eq(':Nth-Child(2n+1 of of span), :is(div of article)')
+      expect(ast.specificities).to eq([[0, 1, 2], [0, 0, 3]])
+    end
+
+    it 'rejects malformed indices and relative selectors in an of clause' do
+      ['2foo', '2.5', 'n+1.5', 'foo+2 of .x', 'odd of .a, > b'].each do |arg|
+        expect { parser.parse(":nth-child(#{arg})") }.to raise_error(Parselly::SyntaxError)
+      end
+      expect { parser.parse(':nth-of-type(odd of .x)') }.to raise_error(Parselly::SyntaxError)
+    end
   end
 
   describe 'tolerant recovery' do

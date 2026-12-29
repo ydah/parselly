@@ -659,7 +659,7 @@ require 'set'
 CAN_END_COMPOUND = Set[:IDENT, :STAR, :RPAREN, :RBRACKET, :NUMBER].freeze
 CAN_START_COMPOUND = Set[:IDENT, :STAR, :DOT, :HASH, :LBRACKET, :COLON].freeze
 NTH_PSEUDO_NAMES = Set['nth-child', 'nth-last-child', 'nth-of-type', 'nth-last-of-type', 'nth-col', 'nth-last-col'].freeze
-AN_PLUS_B_REGEX = /^(even|odd|[+-]?\d*n(?:[+-]\d+)?|[+-]?n(?:[+-]\d+)?|\d+)$/i.freeze
+AN_PLUS_B_REGEX = /\A(?:even|odd|[+-]?\d*n(?:[+-]\d+)?|\d+)\z/i.freeze
 SELECTOR_LIST_PSEUDO_NAMES = Set['is', 'where', 'not'].freeze
 RELATIVE_SELECTOR_LIST_PSEUDO_NAMES = Set['has'].freeze
 LEGACY_PSEUDO_ELEMENT_NAMES = Set['before', 'after', 'first-line', 'first-letter'].freeze
@@ -861,68 +861,35 @@ end
 def preprocess_tokens!
   return if @tokens.size <= 1
 
-  mark_nth_of_tokens!
-
-  new_tokens = Array.new(@tokens.size + (@tokens.size / 2)) # Pre-allocate with conservative estimate
-  new_tokens_idx = 0
-
-  last_idx = @tokens.size - 1
-  @tokens.each_with_index do |token, i|
-    new_tokens[new_tokens_idx] = token
-    new_tokens_idx += 1
-
-    if i < last_idx
-      next_token = @tokens[i + 1]
-      if needs_descendant?(token, next_token)
-        pos = next_token[2]
-        new_tokens[new_tokens_idx] = [:DESCENDANT, ' ', pos]
-        new_tokens_idx += 1
-      end
-    end
-  end
-
-  @tokens = new_tokens.first(new_tokens_idx)
-end
-
-def mark_nth_of_tokens!
-  paren_depth = 0
-  last_idx = @tokens.size - 1
-
+  tokens = []
+  previous = nil
+  in_nth_formula = false
   @tokens.each_with_index do |token, index|
-    case token[0]
+    case token.type
     when :LPAREN
-      paren_depth += 1
+      in_nth_formula = previous&.type == :IDENT && %w[nth-child nth-last-child].include?(pseudo_name(previous.value))
     when :RPAREN
-      paren_depth -= 1 if paren_depth.positive?
+      in_nth_formula = false
     when :IDENT
-      next unless paren_depth.positive?
-      next unless token_value(token[1]) == 'of'
-      next if index.zero? || index >= last_idx
-
-      previous_token = @tokens[index - 1]
-      next_token = @tokens[index + 1]
-      if token_gap?(previous_token, token) && token_gap?(token, next_token) &&
-         CAN_START_COMPOUND.include?(next_token[0])
-        token[0] = :OF
+      if in_nth_formula && token.value.to_s.casecmp?('of') &&
+         token_gap?(previous, token) && token_gap?(token, @tokens[index + 1])
+        token.type = :OF
+        in_nth_formula = false
       end
     end
+
+    if previous && CAN_END_COMPOUND.include?(previous.type) &&
+       CAN_START_COMPOUND.include?(token.type) && token_gap?(previous, token)
+      tokens << [:DESCENDANT, ' ', token.position]
+    end
+    tokens << token
+    previous = token
   end
-end
-
-# Insert DESCENDANT combinator only when actual ignored input
-# (CSS whitespace or comments) separated two compound selector tokens.
-def needs_descendant?(current, next_tok)
-  current_type = current[0]
-  next_type = next_tok[0]
-
-  CAN_END_COMPOUND.include?(current_type) &&
-    CAN_START_COMPOUND.include?(next_type) &&
-    token_gap?(current, next_tok)
+  @tokens = tokens
 end
 
 def token_gap?(current, next_tok)
-  current_end = current[2][:end_offset] || current[2][:offset]
-  next_tok[2][:offset] > current_end
+  next_tok.position[:offset] > current.position[:end_offset]
 end
 
 def finalize_ast(node)
@@ -945,8 +912,8 @@ end
 
 def validate_nth_pseudo!(node)
   child = node.children.first
-  return if child&.type == :an_plus_b
-  return if child&.type == :nth_selector_argument
+  index = child&.type == :nth_selector_argument ? child.children.first : child
+  return if index&.type == :an_plus_b && AN_PLUS_B_REGEX.match?(index.value)
 
   raise Parselly::SyntaxError, parse_error(
     "Parse error: invalid argument for :#{node.value}()",
@@ -1060,13 +1027,13 @@ racc_action_table = [
     39,    46,    18,    75,    78,    20,    82,    64,    15,    16,
      8,    17,    65,    66,    67,    18,     9,    26,    27,    28,
     29,    30,    68,    96,    73,     7,    95,    74,    83,     9,
-    15,    16,     8,    17,    87,    89,    92,    18,   -61,    26,
-    27,    28,    29,    30,    93,    94,    97,     7,   102,   103,
-   104,     9,    15,    16,     8,    17,    56,   108,    97,    18,
-   113,    26,    27,    28,    29,    30,    58,    59,    60,    61,
-    62,    63,   114,     9,    15,    16,   115,    17,   118,    15,
-    16,    18,    17,   119,   120,   121,    18,    26,    27,    28,
-    29,    30,    26,    27,    28,    29,    30 ]
+    15,    16,     8,    17,    87,    89,    92,    18,     7,   -61,
+    93,    94,    97,    15,    16,     8,    17,    56,   102,   103,
+    18,     9,    26,    27,    28,    29,    30,    58,    59,    60,
+    61,    62,    63,   104,     9,    15,    16,   108,    17,    97,
+    15,    16,    18,    17,   113,   114,   115,    18,    26,    27,
+    28,    29,    30,    26,    27,    28,    29,    30,   118,   119,
+   120,   121 ]
 
 racc_action_check = [
      0,     1,    17,     2,    94,     0,     0,     0,     0,    17,
@@ -1079,27 +1046,27 @@ racc_action_check = [
     16,    19,    86,    87,    87,    21,    87,    41,    87,    87,
     87,    87,    42,    43,    44,    87,    86,    87,    87,    87,
     87,    87,    45,    83,    64,    93,    83,    65,    87,    87,
-    93,    93,    93,    93,    68,    69,    76,    93,    79,    93,
-    93,    93,    93,    93,    81,    82,    84,    97,    88,    90,
-    91,    93,    97,    97,    97,    97,    40,    95,    98,    97,
-   101,    97,    97,    97,    97,    97,    40,    40,    40,    40,
-    40,    40,   106,    97,     4,     4,   107,     4,   109,    32,
-    32,     4,    32,   110,   116,   117,    32,     3,     3,     3,
-     3,     3,    24,    24,    24,    24,    24 ]
+    93,    93,    93,    93,    68,    69,    76,    93,    97,    79,
+    81,    82,    84,    97,    97,    97,    97,    40,    88,    90,
+    97,    93,    97,    97,    97,    97,    97,    40,    40,    40,
+    40,    40,    40,    91,    97,     4,     4,    95,     4,    98,
+    32,    32,     4,    32,   101,   106,   107,    32,     3,     3,
+     3,     3,     3,    24,    24,    24,    24,    24,   109,   110,
+   116,   117 ]
 
 racc_action_pointer = [
-    -2,     1,   -12,   141,   137,   nil,   nil,    -7,    12,    18,
+    -2,     1,   -12,   132,   128,   nil,   nil,    -7,    12,    18,
    nil,   nil,   nil,   nil,   nil,    46,    68,     0,     9,    71,
-     8,    60,   nil,    23,   146,   nil,   nil,   nil,   nil,   nil,
-   nil,   nil,   142,   nil,    40,    60,   nil,   nil,   nil,   nil,
-   115,    49,    54,    81,    72,    90,   nil,   nil,   nil,   nil,
+     8,    60,   nil,    23,   137,   nil,   nil,   nil,   nil,   nil,
+   nil,   nil,   133,   nil,    40,    60,   nil,   nil,   nil,   nil,
+   106,    49,    54,    81,    72,    90,   nil,   nil,   nil,   nil,
    nil,   nil,   nil,   nil,   nil,   nil,   nil,    56,   nil,   nil,
    nil,   nil,   nil,   nil,    92,    95,   nil,    36,    92,   103,
-   nil,   nil,   nil,   nil,   nil,     7,    93,   nil,   nil,   102,
-   nil,   108,   113,    91,   101,   nil,    58,    71,   107,   nil,
-   114,   115,   nil,    93,   -13,   125,     2,   115,   113,   nil,
-   nil,   117,   nil,   nil,   nil,   nil,   137,   141,    30,   143,
-   148,   nil,   nil,   nil,   nil,   nil,   149,   150,   nil,   nil,
+   nil,   nil,   nil,   nil,   nil,     7,    93,   nil,   nil,   103,
+   nil,   104,   109,    91,    97,   nil,    58,    71,   107,   nil,
+   114,   128,   nil,    93,   -13,   135,     2,   106,   124,   nil,
+   nil,   131,   nil,   nil,   nil,   nil,   140,   141,    30,   153,
+   154,   nil,   nil,   nil,   nil,   nil,   155,   156,   nil,   nil,
    nil,   nil ]
 
 racc_action_default = [
@@ -1118,32 +1085,34 @@ racc_action_default = [
    -68,   -69 ]
 
 racc_goto_table = [
-     2,    32,    33,    23,    25,    99,    76,     1,    22,    49,
-    31,    40,    57,    69,    88,   105,   111,   nil,   nil,   112,
-    47,   nil,   nil,   nil,    23,    50,   101,    48,   nil,    32,
-    51,   nil,   nil,   nil,   nil,   nil,   nil,   nil,   nil,   nil,
+     1,     2,    32,    33,    23,    25,    99,    76,    49,    22,
+    31,    40,    57,    69,    88,   111,   nil,   nil,   nil,   nil,
+   112,    47,   nil,   nil,   nil,    23,    50,   101,    48,   nil,
+    32,    51,   nil,   nil,   nil,   nil,   nil,   nil,   nil,   nil,
    nil,   nil,   nil,   nil,   nil,   nil,   nil,   nil,   nil,   nil,
    nil,   nil,   nil,   nil,   nil,   nil,   nil,   nil,   nil,   nil,
    nil,   nil,   nil,   nil,   nil,   nil,   nil,   nil,   nil,   nil,
    nil,   nil,   nil,   nil,   nil,   nil,   nil,   nil,   nil,   nil,
-   nil,   nil,   nil,   nil,   nil,   nil,   100 ]
+   nil,   nil,   nil,   nil,   nil,   nil,   nil,   100,   nil,   nil,
+   nil,   nil,   nil,   105,     2 ]
 
 racc_goto_check = [
-     2,    12,    13,     6,     8,    30,    23,     1,     4,     5,
-    10,    19,    20,    21,    22,    26,    28,   nil,   nil,    30,
-     2,   nil,   nil,   nil,     6,     8,    23,     4,   nil,    12,
-    13,   nil,   nil,   nil,   nil,   nil,   nil,   nil,   nil,   nil,
+     1,     2,    12,    13,     6,     8,    30,    23,     5,     4,
+    10,    19,    20,    21,    22,    28,   nil,   nil,   nil,   nil,
+    30,     2,   nil,   nil,   nil,     6,     8,    23,     4,   nil,
+    12,    13,   nil,   nil,   nil,   nil,   nil,   nil,   nil,   nil,
    nil,   nil,   nil,   nil,   nil,   nil,   nil,   nil,   nil,   nil,
    nil,   nil,   nil,   nil,   nil,   nil,   nil,   nil,   nil,   nil,
    nil,   nil,   nil,   nil,   nil,   nil,   nil,   nil,   nil,   nil,
    nil,   nil,   nil,   nil,   nil,   nil,   nil,   nil,   nil,   nil,
-   nil,   nil,   nil,   nil,   nil,   nil,     2 ]
+   nil,   nil,   nil,   nil,   nil,   nil,   nil,     2,   nil,   nil,
+   nil,   nil,   nil,     1,     2 ]
 
 racc_goto_pointer = [
-   nil,     7,     0,   nil,     6,   -14,     0,   nil,     1,   nil,
-     6,   nil,    -3,    -2,   nil,   nil,   nil,   nil,   nil,    -6,
-   -28,   -44,   -55,   -61,   nil,   nil,   -78,   nil,   -81,   nil,
-   -79 ]
+   nil,     0,     1,   nil,     7,   -15,     1,   nil,     2,   nil,
+     6,   nil,    -2,    -1,   nil,   nil,   nil,   nil,   nil,    -6,
+   -28,   -44,   -55,   -60,   nil,   nil,   nil,   nil,   -82,   nil,
+   -78 ]
 
 racc_goto_default = [
    nil,   nil,    85,    21,   nil,     3,    86,    24,   nil,     4,

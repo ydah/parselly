@@ -298,7 +298,7 @@ rule
     ;
 
   nth_of_value
-    : nth_of_an_plus_b OF relative_selector_list
+    : nth_of_an_plus_b OF selector_list
       {
         result = Node.new(:nth_selector_argument, nil, val[0].position)
         result.add_child(val[0])
@@ -415,7 +415,7 @@ require 'set'
 CAN_END_COMPOUND = Set[:IDENT, :STAR, :RPAREN, :RBRACKET, :NUMBER].freeze
 CAN_START_COMPOUND = Set[:IDENT, :STAR, :DOT, :HASH, :LBRACKET, :COLON].freeze
 NTH_PSEUDO_NAMES = Set['nth-child', 'nth-last-child', 'nth-of-type', 'nth-last-of-type', 'nth-col', 'nth-last-col'].freeze
-AN_PLUS_B_REGEX = /^(even|odd|[+-]?\d*n(?:[+-]\d+)?|[+-]?n(?:[+-]\d+)?|\d+)$/i.freeze
+AN_PLUS_B_REGEX = /\A(?:even|odd|[+-]?\d*n(?:[+-]\d+)?|\d+)\z/i.freeze
 SELECTOR_LIST_PSEUDO_NAMES = Set['is', 'where', 'not'].freeze
 RELATIVE_SELECTOR_LIST_PSEUDO_NAMES = Set['has'].freeze
 LEGACY_PSEUDO_ELEMENT_NAMES = Set['before', 'after', 'first-line', 'first-letter'].freeze
@@ -614,68 +614,35 @@ end
 def preprocess_tokens!
   return if @tokens.size <= 1
 
-  mark_nth_of_tokens!
-
-  new_tokens = Array.new(@tokens.size + (@tokens.size / 2)) # Pre-allocate with conservative estimate
-  new_tokens_idx = 0
-
-  last_idx = @tokens.size - 1
-  @tokens.each_with_index do |token, i|
-    new_tokens[new_tokens_idx] = token
-    new_tokens_idx += 1
-
-    if i < last_idx
-      next_token = @tokens[i + 1]
-      if needs_descendant?(token, next_token)
-        pos = next_token[2]
-        new_tokens[new_tokens_idx] = [:DESCENDANT, ' ', pos]
-        new_tokens_idx += 1
-      end
-    end
-  end
-
-  @tokens = new_tokens.first(new_tokens_idx)
-end
-
-def mark_nth_of_tokens!
-  paren_depth = 0
-  last_idx = @tokens.size - 1
-
+  tokens = []
+  previous = nil
+  in_nth_formula = false
   @tokens.each_with_index do |token, index|
-    case token[0]
+    case token.type
     when :LPAREN
-      paren_depth += 1
+      in_nth_formula = previous&.type == :IDENT && %w[nth-child nth-last-child].include?(pseudo_name(previous.value))
     when :RPAREN
-      paren_depth -= 1 if paren_depth.positive?
+      in_nth_formula = false
     when :IDENT
-      next unless paren_depth.positive?
-      next unless token_value(token[1]) == 'of'
-      next if index.zero? || index >= last_idx
-
-      previous_token = @tokens[index - 1]
-      next_token = @tokens[index + 1]
-      if token_gap?(previous_token, token) && token_gap?(token, next_token) &&
-         CAN_START_COMPOUND.include?(next_token[0])
-        token[0] = :OF
+      if in_nth_formula && token.value.to_s.casecmp?('of') &&
+         token_gap?(previous, token) && token_gap?(token, @tokens[index + 1])
+        token.type = :OF
+        in_nth_formula = false
       end
     end
+
+    if previous && CAN_END_COMPOUND.include?(previous.type) &&
+       CAN_START_COMPOUND.include?(token.type) && token_gap?(previous, token)
+      tokens << [:DESCENDANT, ' ', token.position]
+    end
+    tokens << token
+    previous = token
   end
-end
-
-# Insert DESCENDANT combinator only when actual ignored input
-# (CSS whitespace or comments) separated two compound selector tokens.
-def needs_descendant?(current, next_tok)
-  current_type = current[0]
-  next_type = next_tok[0]
-
-  CAN_END_COMPOUND.include?(current_type) &&
-    CAN_START_COMPOUND.include?(next_type) &&
-    token_gap?(current, next_tok)
+  @tokens = tokens
 end
 
 def token_gap?(current, next_tok)
-  current_end = current[2][:end_offset] || current[2][:offset]
-  next_tok[2][:offset] > current_end
+  next_tok.position[:offset] > current.position[:end_offset]
 end
 
 def finalize_ast(node)
@@ -698,8 +665,8 @@ end
 
 def validate_nth_pseudo!(node)
   child = node.children.first
-  return if child&.type == :an_plus_b
-  return if child&.type == :nth_selector_argument
+  index = child&.type == :nth_selector_argument ? child.children.first : child
+  return if index&.type == :an_plus_b && AN_PLUS_B_REGEX.match?(index.value)
 
   raise Parselly::SyntaxError, parse_error(
     "Parse error: invalid argument for :#{node.value}()",
