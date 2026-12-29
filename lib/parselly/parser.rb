@@ -992,17 +992,18 @@ def validate_compound_argument!(node)
 end
 
 def validate_max_depth!(node, level = 1)
-  stack = [[node, level]]
+  stack = [node, level]
 
   until stack.empty?
-    current, depth = stack.pop
+    depth = stack.pop
+    current = stack.pop
     if depth > @max_depth
       raise Parselly::ParseError, parse_error(
         "Input exceeds max_depth #{@max_depth}",
         current.position
       )
     end
-    current.children.each { |child| stack << [child, depth + 1] }
+    current.children.each { |child| stack << child << (depth + 1) }
   end
 end
 

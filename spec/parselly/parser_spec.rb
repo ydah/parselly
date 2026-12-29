@@ -663,6 +663,14 @@ RSpec.describe Parselly::Parser do
       expect { parser.parse('div > span', max_depth: 2) }.to raise_error(Parselly::ParseError)
     end
 
+    it 'counts the enclosing list and nth filter levels during recovery' do
+      source = 'main, a:nth-child(2n of .active), footer'
+      expect(parser.parse(source, max_depth: 7).to_selector).to eq(source)
+      result = parser.parse(source, max_depth: 6, tolerant: true)
+      expect(result.ast.to_selector).to eq('main, footer')
+      expect(result.first_error[:offset]).to eq(source.index('.active'))
+    end
+
     it 'never returns a tree over max_depth during recovery' do
       result = parser.parse('div > span', max_depth: 3, tolerant: true)
       expect(result.ast).to be_nil
