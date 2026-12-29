@@ -35,6 +35,8 @@ Requires Ruby 2.7 or newer.
 
 ## Usage
 
+These examples follow `main`. Some features, including `relative: true`, are unreleased.
+
 ```ruby
 require 'parselly'
 
@@ -64,25 +66,66 @@ list.specificity
 #=> [1, 0, 0]
 ```
 
-Strict parsing raises `Parselly::LexError` or `Parselly::SyntaxError` for invalid selectors:
+### Relative selectors
+
+Use `relative: true` to parse the kind of selector list accepted inside `:has()`. By default, a leading combinator raises `Parselly::SyntaxError`.
 
 ```ruby
-Parselly.parse('div >')
+list = Parselly.parse('> img, + .card:nth-child(2n + 1 of .featured)', relative: true)
+list.to_selector
+#=> "> img, + .card:nth-child(2n+1 of .featured)"
+
+list.specificities
+#=> [[0, 0, 1], [0, 3, 0]]
 ```
 
-Use tolerant mode when you want a `Parselly::ParseResult` instead:
+### Errors and limits
+
+Strict parsing raises `Parselly::LexError` or `Parselly::SyntaxError` for invalid selectors. Both inherit from `Parselly::ParseError`. The exception's `error` hash includes a message, one-based line and column, and a zero-based byte offset in the original string.
+
+With `tolerant: true`, the result keeps complete top-level selectors and reports one error per invalid entry in source order. A single incomplete selector can return its valid prefix. Check `success?` even when `ast` is present.
 
 ```ruby
-result = Parselly.parse('div >', tolerant: true)
-
+result = Parselly.parse('a, div >, ???, :lang(en, "ja")', tolerant: true)
 result.success?
 #=> false
 
-result.errors.first[:message]
-#=> "Parse error: unexpected $end '' at 1:6"
+result.ast.to_selector
+#=> "a, :lang(en, \"ja\")"
+
+result.errors.map { |error| error[:offset] }
+#=> [8, 10]
 ```
 
-Use `Parselly.sanitize` to escape text for a CSS identifier:
+The optional limits raise `Parselly::ParseError` in strict mode. Tolerant mode returns a `Parselly::ParseResult` with errors. Its `ast` is `nil` when nothing can be recovered.
+
+| Option | What it counts |
+| --- | --- |
+| `max_length` | Characters in the original input |
+| `max_tokens` | Lexer tokens including the end-of-input token |
+| `max_depth` | Tree levels with the selector list at level 1 |
+
+### Editing and serialization
+
+Use `freeze: true` to share a read-only tree and `deep_dup` to make an editable copy. Adding, moving or removing children updates parent links. The `descendants` array is read-only.
+
+```ruby
+original = Parselly.parse(%q(.caf\e9[type='button' i]), freeze: true)
+original.to_selector(mode: :preserve)
+#=> ".caf\\e9[type='button' i]"
+
+copy = original.deep_dup
+copy.find_all(:class_selector).first.value = 'active'
+copy.to_selector
+#=> ".active[type=\"button\" i]"
+
+original.classes
+#=> ["café"]
+```
+
+Use the default `to_selector` after editing values. The `:preserve` mode reuses stored raw names, escapes and quotes. Both modes normalize spacing and omit comments.
+
+Use `Parselly.sanitize` to escape text for a CSS identifier.
 
 ```ruby
 Parselly.sanitize('1st item')
@@ -94,6 +137,8 @@ Parselly.sanitize('1st item')
 ```bash
 bin/setup
 bundle exec rake
+bundle exec rake build:check_parser
+ITERATIONS=100 bundle exec rake benchmark
 ```
 
 ## License
