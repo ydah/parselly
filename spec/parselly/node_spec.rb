@@ -830,6 +830,28 @@ RSpec.describe Parselly::Node do
     end
 
     describe 'mutation helpers' do
+      it 'moves a single replacement or insertion while keeping both trees consistent' do
+        source = parser.parse('.a.b')
+        target = parser.parse('.x.y')
+        a, b = source.children.first.children
+        items = target.children.first.children
+        old = items.last
+        source.descendants
+        target.descendants
+
+        expect(items.send(:[]=, -1, b)).to equal(b)
+        expect(old.parent).to be_nil
+        expect(items.insert(-2, a)).to equal(items)
+        expect(source.descendants).to eq(source.children)
+        expect(target.descendants.map(&:value)).to eq([nil, 'x', 'a', 'b'])
+        expect(items.map(&:parent).uniq).to eq(target.children)
+        expect { items[0] = a }.to raise_error(ArgumentError)
+        expect { items.insert(7, old) }.to raise_error(ArgumentError)
+        expect(old.parent).to be_nil
+        expect { items[1] = nil }.to raise_error(ArgumentError)
+        expect(target.to_selector).to eq('.x.a.b')
+      end
+
       it 'supports single removals without detaching frozen nodes or invalidating unrelated links' do
         root = parser.parse('.a.b.c')
         owner = root.children.first
@@ -902,6 +924,7 @@ RSpec.describe Parselly::Node do
         existing = target.children.first
 
         expect { target.replace_child(0, 'invalid') }.to raise_error(ArgumentError)
+        expect { target.children << false }.to raise_error(ArgumentError)
         expect { target.children.replace([incoming, nil]) }.to raise_error(ArgumentError)
         expect { target.children << existing }.to raise_error(ArgumentError)
         expect(source.children).to eq([incoming])

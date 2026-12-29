@@ -42,8 +42,7 @@ module Parselly
         validate_child!(node)
         @owner.__send__(:invalidate_cache)
         super
-        node.parent.remove_child(node) if node.parent
-        node.instance_variable_set(:@parent, @owner)
+        attach(node)
         self
       end
 
@@ -85,10 +84,18 @@ module Parselly
           return super(*args, **options, &block) if frozen? || !@owner
 
           if options.empty?
-            return detach(last) { super() } if operation == :pop && args.empty?
-            return detach(first) { super() } if operation == :shift && args.empty?
+            return change_child(last, nil) { super() } if operation == :pop && args.empty?
+            return change_child(first, nil) { super() } if operation == :shift && args.empty?
             if operation == :delete_at && args.size == 1 && args.first.is_a?(Integer)
-              return detach(self[args.first]) { super(args.first) }
+              return change_child(self[args.first], nil) { super(args.first) }
+            end
+            if args.size == 2 && args.first.is_a?(Integer) && args.last.is_a?(Node)
+              index, node = args
+              if operation == :[]= && self[index]
+                return change_child(self[index], node) { super(index, node) }
+              elsif operation == :insert && index.between?(-size - 1, size)
+                return change_child(nil, node) { super(index, node) }
+              end
             end
           end
 
@@ -108,14 +115,21 @@ module Parselly
         @owner = nil
       end
 
-      def detach(node)
-        return unless node
-        raise FrozenError, 'cannot detach a frozen child' if node.frozen?
+      def change_child(outgoing, incoming)
+        return outgoing if outgoing.equal?(incoming)
+        validate_child!(incoming) if incoming
+        raise FrozenError, 'cannot detach a frozen child' if outgoing&.frozen?
 
         @owner.__send__(:invalidate_cache)
-        yield
-        node.instance_variable_set(:@parent, nil)
-        node
+        result = yield
+        outgoing&.instance_variable_set(:@parent, nil)
+        attach(incoming) if incoming
+        result
+      end
+
+      def attach(node)
+        node.parent.remove_child(node) if node.parent
+        node.instance_variable_set(:@parent, @owner)
       end
 
       def validate_child!(node)
