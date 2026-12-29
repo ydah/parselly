@@ -293,6 +293,60 @@ RSpec.describe Parselly::Parser do
       expect(result.errors.map { |error| error[:offset] }).to eq([10, 25])
     end
 
+    it 'separates highlight names and active transition types from element names' do
+      source = %q(p::h\69 ghlight( 検索 ), :is(a:ACTIVE-VIEW-TRANSITION-TYPE(sl\69 de, fade)), ::highlight(\*))
+      ast = parser.parse(source)
+      arguments = ast.find_all(:argument)
+      expect(ast.type_names).to eq(%w[p a])
+      expect(arguments.map(&:value)).to eq(%w[検索 slide fade *])
+      expect(arguments.map { |arg| source.byteslice(arg.source_range) }).to eq(['検索', 'sl\69 de', 'fade', '\*'])
+      expect(arguments.map(&:raw_value)).to eq(['検索', 'sl\69 de', 'fade', '\*'])
+    end
+
+    it 'keeps transition classes adjacent to their optional name or wildcard' do
+      source = %q(main.card::view-transition-group(product.name.\61 ctive), ::view-transition-image-pair(.first), ) \
+               '::view-transition-old(*.old), ::VIEW-TRANSITION-NEW(title), ::view-transition-group-children(*)'
+      ast = parser.parse(source)
+      arguments = ast.find_all(:argument)
+      expect(ast.type_names).to eq(['main'])
+      expect(ast.classes).to eq(['card'])
+      expect(arguments.map(&:value)).to eq(%w[product name active first old title])
+      expect(arguments.map(&:prefix)).to eq([nil, '.', '.', '.', '.', nil])
+      expect(arguments.map { |arg| source.byteslice(arg.source_range) })
+        .to eq(['product', '.name', '.\61 ctive', '.first', '.old', 'title'])
+      expect(ast.find_all(:wildcard_argument).map(&:value)).to eq(%w[* *])
+    end
+
+    it 'distinguishes wildcard arguments from universal selectors and escaped names' do
+      ast = parser.parse(%q(*::highlight(*), :active-view-transition-type( * ), ::view-transition-old(\2a )))
+      expect(ast.find_all(:universal_selector).size).to eq(1)
+      expect(ast.find_all(:wildcard_argument).map { |node| node.parent.value })
+        .to eq(%w[highlight active-view-transition-type])
+      expect(ast.find_all(:argument).map(&:value)).to eq(['*'])
+    end
+
+    it 'rejects invalid custom names, separated class components and mixed wildcard lists' do
+      invalid = ['::highlight()', '::highlight (x)', '::highlight(.x)', '::highlight(a,b)', '::highlight("x")',
+                 '::highlight(InHERIT)', '::highlight(revert-rule)', '::view-transition-old(.D\45 FAULT)',
+                 '::view-transition-new(a .x)', '::view-transition-new(*. x)', '::view-transition-old(.a .b)',
+                 '::view-transition-group-children(.x)', '::view-transition-group(#id)', '::view-transition-old(x|y)',
+                 ':active-view-transition-type(*, x)', ':active-view-transition-type(x, *)',
+                 ':active-view-transition-type(x y)', ':active-view-transition-type(-Ua-next)',
+                 ':active-view-transition-type(x, n\6f ne)']
+      invalid.each do |selector|
+        expect { parser.parse(selector) }.to raise_error(Parselly::SyntaxError), selector
+      end
+    end
+
+    it 'recovers around invalid names without applying their grammar to other pseudo prefixes' do
+      source = 'a, ::highlight(default), :highlight(.item), :active-view-transition-type(next, none), ::highlight(none)'
+      result = parser.parse(source, tolerant: true)
+      expect(result.errors.map { |error| error[:offset] }).to eq([source.index('default'), source.index('none')])
+      expect(result.ast.type_names).to eq(['a'])
+      expect(result.ast.classes).to eq(['item'])
+      expect(result.ast.find_all(:argument).map(&:value)).to eq(['none'])
+    end
+
     it 'supports nth-child selector arguments' do
       ast = parser.parse(':nth-child(2n+1 of li.important)')
       pseudo = find_all(ast, :pseudo_function).first

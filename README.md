@@ -121,6 +121,20 @@ ast.find_all { |node| node.value == 'state' }.first.to_selector
 
 `source_range` covers the entire node in the original input, with an exclusive byte end. It stays the same after edits and can be `nil` on manually created nodes. The `position` hash describes the opening token. For a recovered list, the range spans the first through last surviving selectors and can include invalid text between them.
 
+Names in [custom highlights](https://drafts.csswg.org/css-pseudo-4/#highlight-selectors) and [view transitions](https://drafts.csswg.org/css-view-transitions-2/) also use `:argument` nodes. View transition classes have a `.` prefix and stay out of `classes`. Following the editors’ drafts, a lone `*` in these pseudo-elements is a `:wildcard_argument` with zero specificity. An escaped `\*` is a name.
+
+```ruby
+ast = Parselly.parse('p::highlight(*), ::view-transition-new(card.fade)')
+ast.type_names
+#=> ["p"]
+
+ast.find_all(:argument).map(&:to_selector)
+#=> ["card", ".fade"]
+
+ast.specificities
+#=> [[0, 0, 1], [0, 0, 1]]
+```
+
 ### Errors and limits
 
 Strict parsing raises `Parselly::LexError` or `Parselly::SyntaxError` for invalid selectors. Both inherit from `Parselly::ParseError`. The exception's `error` hash includes a message, one-based line and column, and a zero-based byte offset in the original string.

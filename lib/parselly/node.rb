@@ -380,8 +380,14 @@ module Parselly
           if node.type == :pseudo_function || node.type == :pseudo_element_function
             output << '('
             stack << ')'
-            part = node.type == :pseudo_element_function && node.value.to_s.casecmp?('part')
-            push_joined_children(stack, node.children, part ? ' ' : ', ')
+            if node.children.size == 1
+              stack << node.children.first
+            elsif node.type == :pseudo_element_function && node.children.last&.prefix == '.'
+              node.children.reverse_each { |child| stack << child }
+            else
+              part = node.type == :pseudo_element_function && node.value.to_s.casecmp?('part')
+              push_joined_children(stack, node.children, part ? ' ' : ', ')
+            end
           end
         when :descendant_combinator
           output << ' '
@@ -390,12 +396,13 @@ module Parselly
         when :nth_selector_argument
           push_joined_children(stack, node.children, ' of ')
         when :argument
+          output << '.' if node.prefix == '.'
           if node.quote
             append_string(output, node, mode, node.quote)
           else
             output << selector_identifier(node, mode)
           end
-        when :nesting_selector, :an_plus_b, :value,
+        when :nesting_selector, :wildcard_argument, :an_plus_b, :value,
              :equal_operator, :includes_operator, :dashmatch_operator,
              :prefixmatch_operator, :suffixmatch_operator, :substringmatch_operator
           output << node.value.to_s
@@ -559,6 +566,8 @@ module Parselly
         when :type_selector, :pseudo_element
           score[2] += 1
         when :pseudo_element_function
+          next if node.children.size == 1 && node.children.first.type == :wildcard_argument
+
           score[2] += 1
           stack.concat(node.children) if node.value.to_s.casecmp?('slotted')
         when :pseudo_function

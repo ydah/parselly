@@ -2,6 +2,7 @@ class Parselly::Parser
   expect 0
   error_on_expect_mismatch
   token IDENT STRING BAD_STRING NUMBER OF LANG IDENT_FUNCTION PART MODIFIER
+        NAMED_ELEMENT TRANSITION_ELEMENT TRANSITION_TYPE
         HASH DOT STAR AMPERSAND
         LBRACKET RBRACKET
         LPAREN RPAREN
@@ -217,6 +218,17 @@ rule
         result = prefixed_node(:pseudo_function, val, val[1], ':')
         result.add_child(argument_node(val[3]))
       }
+    | COLON TRANSITION_TYPE LPAREN wildcard_argument RPAREN
+      {
+        result = prefixed_node(:pseudo_function, val, val[1], ':')
+        result.add_child(val[3])
+      }
+    | COLON TRANSITION_TYPE LPAREN transition_type (COMMA transition_type)* RPAREN
+      {
+        result = prefixed_node(:pseudo_function, val, val[1], ':')
+        result.add_child(val[3])
+        val[4].each { |pair| result.add_child(pair[1]) }
+      }
     ;
 
   language_range
@@ -240,6 +252,43 @@ rule
         result.add_child(argument_node(val[4]))
         val[5].each { |pair| result.add_child(argument_node(pair[1])) }
       }
+    | COLON COLON NAMED_ELEMENT LPAREN name_argument RPAREN
+      {
+        result = prefixed_node(:pseudo_element_function, val, val[2], '::')
+        result.add_child(val[4])
+      }
+    | COLON COLON TRANSITION_ELEMENT LPAREN transition_arguments RPAREN
+      {
+        result = prefixed_node(:pseudo_element_function, val, val[2], '::')
+        val[4].each { |arg| result.add_child(arg) }
+      }
+    ;
+
+  name_argument
+    : IDENT
+      { result = argument_node(custom_ident(val[0])) }
+    | wildcard_argument
+    ;
+
+  wildcard_argument
+    : STAR
+      { result = Node.new(:wildcard_argument, '*', val[0].position) }
+    ;
+
+  transition_type
+    : IDENT
+      { result = argument_node(custom_ident(val[0], transition_type: true)) }
+    ;
+
+  transition_arguments
+    : name_argument transition_class*
+      { result = val[1].unshift(val[0]) }
+    | transition_class+
+    ;
+
+  transition_class
+    : DOT IDENT
+      { result = prefixed_node(:argument, val, custom_ident(val[1]), '.') }
     ;
 
   any_value
@@ -315,7 +364,18 @@ require 'set'
 ---- inner
 CAN_END_COMPOUND = Set[:IDENT, :STAR, :AMPERSAND, :RPAREN, :RBRACKET, :NUMBER].freeze
 SIGNIFICANT_SPACE_BEFORE = Set[:IDENT, :STAR, :AMPERSAND, :DOT, :HASH, :LBRACKET, :COLON, :PIPE, :LPAREN].freeze
-SIGNIFICANT_SPACE_AFTER = (CAN_END_COMPOUND | [:DOT, :HASH, :COLON, :PIPE, :LANG, :IDENT_FUNCTION, :PART]).freeze
+PSEUDO_CLASS_FUNCTIONS = {
+  'lang' => :LANG, 'dir' => :IDENT_FUNCTION, 'state' => :IDENT_FUNCTION,
+  'active-view-transition-type' => :TRANSITION_TYPE
+}.freeze
+PSEUDO_ELEMENT_FUNCTIONS = {
+  'part' => :PART, 'highlight' => :NAMED_ELEMENT, 'view-transition-group-children' => :NAMED_ELEMENT,
+  'view-transition-group' => :TRANSITION_ELEMENT, 'view-transition-image-pair' => :TRANSITION_ELEMENT,
+  'view-transition-old' => :TRANSITION_ELEMENT, 'view-transition-new' => :TRANSITION_ELEMENT
+}.freeze
+SIGNIFICANT_SPACE_AFTER = (CAN_END_COMPOUND | [:DOT, :HASH, :COLON, :PIPE] |
+                           PSEUDO_CLASS_FUNCTIONS.values | PSEUDO_ELEMENT_FUNCTIONS.values).freeze
+RESERVED_IDENTS = Set['default', 'inherit', 'initial', 'unset', 'revert', 'revert-layer', 'revert-rule'].freeze
 NTH_PSEUDO_NAMES = Set['nth-child', 'nth-last-child', 'nth-of-type', 'nth-last-of-type', 'nth-col', 'nth-last-col'].freeze
 AN_PLUS_B_REGEX = /\A(?:even|odd|[+-]?(?:\d*n(?:[+-]\d+)?|\d+))\z/i.freeze
 LEGACY_PSEUDO_ELEMENT_NAMES = Set['before', 'after', 'first-line', 'first-letter'].freeze
@@ -482,6 +542,14 @@ def argument_node(token)
   Node.new(:argument, token.value, token.position, raw_value: token.raw, quote: quote)
 end
 
+def custom_ident(token, transition_type: false)
+  name = token.value.downcase(:ascii)
+  if RESERVED_IDENTS.include?(name) || (transition_type && (name == 'none' || name.start_with?('-ua-')))
+    raise_syntax_error("Parse error: invalid custom identifier '#{token.value}'", token.position)
+  end
+  token
+end
+
 def pseudo_name(name)
   name.to_s.downcase
 end
@@ -508,14 +576,9 @@ def preprocess_tokens!
     case token.type
     when :LPAREN
       name = pseudo_name(previous.value) if previous&.type == :IDENT
-      if tokens[-2]&.type == :COLON
-        if tokens[-3]&.type == :COLON
-          previous.type = :PART if name == 'part'
-        elsif name == 'lang'
-          previous.type = :LANG
-        elsif name == 'dir' || name == 'state'
-          previous.type = :IDENT_FUNCTION
-        end
+      if name && tokens[-2]&.type == :COLON
+        functions = tokens[-3]&.type == :COLON ? PSEUDO_ELEMENT_FUNCTIONS : PSEUDO_CLASS_FUNCTIONS
+        previous.type = functions.fetch(name, :IDENT)
       end
       nth_name = NTH_PSEUDO_NAMES.include?(name) ? name : nil
     when :RPAREN

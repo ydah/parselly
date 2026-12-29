@@ -301,6 +301,13 @@ RSpec.describe Parselly::Node do
       expect(parser.parse(':where(:host(#id))::SLOTTED(:is(.a, #b))').specificity).to eq([1, 0, 1])
     end
 
+    it 'scores a lone wildcard separately from named highlights and view transitions' do
+      ast = parser.parse('p::HIGHLIGHT(*), p::highlight(\*), ::view-transition-old(*), ::view-transition-new(*.fade)')
+      expect(ast.specificities).to eq([[0, 0, 1], [0, 0, 2], [0, 0, 0], [0, 0, 1]])
+      expect(parser.parse(':active-view-transition-type(*)').specificity).to eq([0, 1, 0])
+      expect(parser.parse('::slotted(*)').specificity).to eq([0, 0, 1])
+    end
+
     it 'calculates specificity on deep selectors and nested pseudo-classes' do
       expect(parser.parse('a > ' * 3_000 + 'b.x').specificity).to eq([0, 1, 3_001])
       nested = ':not(.a, ' * 1_000 + ':nth-child(2n of .a, #id)' + ')' * 1_000
@@ -554,6 +561,21 @@ RSpec.describe Parselly::Node do
       expect(parser.parse(normalized).specificities).to eq(ast.specificities)
       expect(ast.to_selector(mode: :preserve)).to eq(source)
       expect(ast.find_all(:attribute).first.to_selector).to eq('\*|x')
+    end
+
+    it 'preserves escaped highlight names and adjacent view transition classes' do
+      source = '::highlight(\2a ), ::view-transition-new(card.\66 ade.in), ::view-transition-old(.out)'
+      ast = parser.parse(source, freeze: true)
+      expect(ast.to_selector(mode: :preserve)).to eq(source)
+      expect(ast.to_selector).to eq('::highlight(\*), ::view-transition-new(card.fade.in), ::view-transition-old(.out)')
+      expect(parser.parse(ast.to_selector).specificities).to eq([[0, 0, 1]] * 3)
+
+      copy = ast.deep_dup
+      transition = copy.find_all(:pseudo_element_function)[1]
+      transition.children[1].value = 'fade.out'
+      expect(transition.to_selector).to eq('::view-transition-new(card.fade\.out.in)')
+      expect(transition.children[1].to_selector).to eq('.fade\.out')
+      expect(ast.to_selector(mode: :preserve)).to eq(source)
     end
 
     it 'allows an escaped local name in a manually constructed wildcard namespace' do
