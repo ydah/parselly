@@ -102,6 +102,11 @@ module Parselly
       '*=' => :SUBSTRINGMATCH
     }.freeze
 
+    SINGLE_BYTE_TOKENS = TOKENS.keys.group_by(&:ord).each_with_object([]) do |(byte, names), types|
+      next unless names.size == 1 && names.first.bytesize == 1 && names.first != '-'
+
+      types[byte] = TOKENS.fetch(names.first)
+    end.freeze
     OPERATOR_REGEX = Regexp.union(TOKENS.keys.sort_by(&:length).reverse).freeze
     WHITESPACE_REGEX = /[ \t\n\r\f]+/.freeze
     COMMENT_REGEX = %r{/\*[^*]*\*+(?:[^/*][^*]*\*+)*/}.freeze
@@ -158,7 +163,10 @@ module Parselly
       column = @column
       offset = original_offset(@scanner.pos)
 
-      if (raw = @scanner.scan(IDENTIFIER_REGEX))
+      if (type = SINGLE_BYTE_TOKENS[@scanner.string.getbyte(@scanner.pos)])
+        value = @scanner.get_byte
+        @column += 1
+      elsif (raw = @scanner.scan(IDENTIFIER_REGEX))
         update_position(raw)
         type = :IDENT
         value = Identifier.new(unescape_css(raw), raw)

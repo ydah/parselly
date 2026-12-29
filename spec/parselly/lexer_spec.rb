@@ -52,6 +52,20 @@ RSpec.describe Parselly::Lexer do
         expect(tokens.map(&:value)).to eq(operators + [nil])
       end
 
+      it 'distinguishes adjacent punctuation, longer operators and hyphenated names' do
+        source = '木.--a#b:-c(+1),[]>-~=|=||*=^=$='
+        tokens = described_class.new(source).tokenize
+        expect(tokens.map(&:type)).to eq([
+          :IDENT, :DOT, :IDENT, :HASH, :IDENT, :COLON, :IDENT, :LPAREN, :ADJACENT, :NUMBER, :RPAREN,
+          :COMMA, :LBRACKET, :RBRACKET, :CHILD, :MINUS, :INCLUDES, :DASHMATCH, :COLUMN, :SUBSTRINGMATCH,
+          :PREFIXMATCH, :SUFFIXMATCH, false
+        ])
+        tokens[0...-1].each do |token|
+          span = token.position[:offset]...token.position[:end_offset]
+          expect(source.byteslice(span)).to eq(token.value.to_s)
+        end
+      end
+
       let(:input) { '>' }
 
       it 'tokenizes child combinator' do
