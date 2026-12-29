@@ -1,7 +1,7 @@
 class Parselly::Parser
   expect 0
   error_on_expect_mismatch
-  token IDENT STRING BAD_STRING NUMBER OF
+  token IDENT STRING BAD_STRING NUMBER OF LANG
         HASH DOT STAR
         LBRACKET RBRACKET
         LPAREN RPAREN
@@ -265,6 +265,17 @@ rule
         validate_pseudo_function!(fn)
         result = fn
       }
+    | COLON LANG LPAREN language_range (COMMA language_range)* RPAREN
+      {
+        result = Node.new(:pseudo_function, token_value(val[1]), token_position(val[0]), raw_value: token_raw(val[1]), prefix: ':')
+        result.add_child(argument_node(val[3]))
+        val[4].each { |pair| result.add_child(argument_node(pair[1])) }
+      }
+    ;
+
+  language_range
+    : IDENT
+    | STRING
     ;
 
   pseudo_element_selector
@@ -282,7 +293,7 @@ rule
     : nth_of_value
       { result = val[0] }
     | STRING
-      { result = Node.new(:argument, token_value(val[0]), token_position(val[0]), raw_value: token_raw(val[0]), quote: token_quote(val[0])) }
+      { result = argument_node(val[0]) }
     | an_plus_b
       { result = val[0] }
     | relative_selector_list
@@ -511,6 +522,10 @@ def token_quote(token)
   token.respond_to?(:quote) ? token.quote : nil
 end
 
+def argument_node(token)
+  Node.new(:argument, token_value(token), token_position(token), raw_value: token_raw(token), quote: token_quote(token))
+end
+
 def pseudo_name(name)
   name.to_s.downcase
 end
@@ -537,6 +552,9 @@ def preprocess_tokens!
     case token.type
     when :LPAREN
       name = pseudo_name(previous.value) if previous&.type == :IDENT
+      if name == 'lang' && tokens[-2]&.first == :COLON && tokens[-3]&.first != :COLON
+        previous.type = :LANG
+      end
       nth_name = NTH_PSEUDO_NAMES.include?(name) ? name : nil
     when :RPAREN
       nth_name = nil

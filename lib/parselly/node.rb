@@ -259,7 +259,7 @@ module Parselly
       when :pseudo_element
         "#{selector_prefix(mode, '::')}#{selector_identifier(mode)}"
       when :pseudo_function
-        "#{selector_prefix(mode, ':')}#{selector_identifier(mode)}(#{children.map { |child| child.to_selector(mode: mode) }.join})"
+        "#{selector_prefix(mode, ':')}#{selector_identifier(mode)}(#{children.map { |child| child.to_selector(mode: mode) }.join(', ')})"
       when :pseudo_element_function
         "#{selector_prefix(mode, '::')}#{selector_identifier(mode)}(#{children.map { |child| child.to_selector(mode: mode) }.join})"
       when :child_combinator
@@ -634,7 +634,7 @@ module Parselly
         return "#{quote}#{text}#{quote}"
       end
 
-      mode == :preserve && raw_value ? raw_value.to_s : value.to_s
+      selector_identifier(mode)
     end
 
     def escape_string(string, delimiter = '"')

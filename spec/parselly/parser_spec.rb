@@ -133,6 +133,37 @@ RSpec.describe Parselly::Parser do
       expect(ast.to_selector(mode: :preserve)).to eq('svg|a[*|href]')
     end
 
+    it 'parses language ranges as arguments, preserving quotes and escapes' do
+      selector = %q(p:LANG(en, "*-Latn", 'ja', \*-CH, fr\2d CA))
+      ast = parser.parse(selector)
+      arguments = ast.find_all(:pseudo_function).first.children
+
+      expect(arguments.map(&:type).uniq).to eq([:argument])
+      expect(arguments.map(&:value)).to eq(%w[en *-Latn ja *-CH fr-CA])
+      expect(arguments.map(&:quote)).to eq([nil, '"', "'", nil, nil])
+      expect(arguments.last.raw_value).to eq('fr\2d CA')
+      expect(arguments.first.position).to include(offset: 7, end_offset: 9)
+      expect(ast.type_names).to eq(['p'])
+      expect(ast.specificity).to eq([0, 1, 1])
+      expect(ast.to_selector(mode: :preserve)).to eq(selector)
+      expect(ast.to_selector).to eq(%q(p:LANG(en, "*-Latn", 'ja', \*-CH, fr-CA)))
+      expect(parser.parse(ast.to_selector).find_all(:argument).map(&:value)).to eq(arguments.map(&:value))
+    end
+
+    it 'recognizes language ranges only inside the lang pseudo-class' do
+      ast = parser.parse(%q(:is(:lang(en), :lang("")), lang::lang(.item)))
+
+      expect(ast.find_all(:argument).map(&:value)).to eq(['en', ''])
+      expect(ast.type_names).to eq(['lang'])
+      expect(ast.classes).to eq(['item'])
+    end
+
+    it 'rejects missing language ranges and non-language tokens' do
+      ['', 'en,', ',ja', 'en,,fr', '*', '42', '.en', 'en fr', 'en, #fr'].each do |arg|
+        expect { parser.parse(":lang(#{arg})") }.to raise_error(Parselly::SyntaxError), arg
+      end
+    end
+
     it 'supports nth-child selector arguments' do
       ast = parser.parse(':nth-child(2n+1 of li.important)')
       pseudo = find_all(ast, :pseudo_function).first
