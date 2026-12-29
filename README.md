@@ -53,6 +53,17 @@ ast.specificity
 #=> [1, 3, 2]
 ```
 
+For a selector list, `specificities` returns each score in source order and `specificity` returns the highest score.
+
+```ruby
+list = Parselly.parse('a, #main, .card')
+list.specificities
+#=> [[0, 0, 1], [1, 0, 0], [0, 1, 0]]
+
+list.specificity
+#=> [1, 0, 0]
+```
+
 Strict parsing raises `Parselly::LexError` or `Parselly::SyntaxError` for invalid selectors:
 
 ```ruby

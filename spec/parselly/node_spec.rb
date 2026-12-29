@@ -241,6 +241,20 @@ RSpec.describe Parselly::Node do
       expect(parser.parse(':is(.foo, #bar)').specificity).to eq([1, 0, 0])
     end
 
+    it 'returns one specificity per selector in source order, including duplicates' do
+      ast = parser.parse('a, :is(.card, #main), a, .card')
+
+      expect(ast.specificities).to eq([[0, 0, 1], [1, 0, 0], [0, 0, 1], [0, 1, 0]])
+      expect(ast.specificity).to eq([1, 0, 0])
+    end
+
+    it 'returns a single specificity for a lone selector or its compound node' do
+      ast = parser.parse('a.card')
+
+      expect(ast.specificities).to eq([[0, 1, 1]])
+      expect(ast.children.first.specificities).to eq([[0, 1, 1]])
+    end
+
     it 'serializes to hashes and supports pattern matching keys' do
       ast = parser.parse('.foo')
 

@@ -387,10 +387,14 @@ module Parselly
       end
     end
 
+    def specificities
+      selector_list? ? children.map(&:specificity) : [specificity]
+    end
+
     def specificity
       case type
       when :selector_list
-        children.map(&:specificity).max || [0, 0, 0]
+        specificities.max || [0, 0, 0]
       when :selector, :simple_selector_sequence
         children.reduce([0, 0, 0]) { |sum, child| add_specificity(sum, child.specificity) }
       when :id_selector
