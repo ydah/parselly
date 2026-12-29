@@ -134,23 +134,29 @@ module Parselly
       @modifier = modifier
       @prefix = prefix
 
-      @position = case position
-                  when TokenPosition then position
-                  when Hash then position.dup
-                  when nil then {}
-                  else raise ArgumentError, 'position must be a Hash'
-                  end
-      self.position[:line] = line unless line.nil?
-      self.position[:column] = column unless column.nil?
-      self.position[:offset] = offset unless offset.nil?
-      self.position[:start_line] = start_line unless start_line.nil?
-      self.position[:start_column] = start_column unless start_column.nil?
-      self.position[:start_offset] = start_offset unless start_offset.nil?
-      self.position[:end_line] = end_line unless end_line.nil?
-      self.position[:end_column] = end_column unless end_column.nil?
-      self.position[:end_offset] = end_offset unless end_offset.nil?
-      first_offset = @position.is_a?(TokenPosition) ? @position.offset : @position[:start_offset] || @position[:offset]
-      @source_start_offset = source_start_offset || first_offset
+      if position.is_a?(TokenPosition) && line.nil? && column.nil? && offset.nil? &&
+         start_line.nil? && start_column.nil? && start_offset.nil? &&
+         end_line.nil? && end_column.nil? && end_offset.nil?
+        @position = position
+        @source_start_offset = source_start_offset || position.offset
+      else
+        @position = case position
+                    when TokenPosition then position.to_h
+                    when Hash then position.dup
+                    when nil then {}
+                    else raise ArgumentError, 'position must be a Hash'
+                    end
+        @position[:line] = line unless line.nil?
+        @position[:column] = column unless column.nil?
+        @position[:offset] = offset unless offset.nil?
+        @position[:start_line] = start_line unless start_line.nil?
+        @position[:start_column] = start_column unless start_column.nil?
+        @position[:start_offset] = start_offset unless start_offset.nil?
+        @position[:end_line] = end_line unless end_line.nil?
+        @position[:end_column] = end_column unless end_column.nil?
+        @position[:end_offset] = end_offset unless end_offset.nil?
+        @source_start_offset = source_start_offset || @position[:start_offset] || @position[:offset]
+      end
       @source_end_offset = source_end_offset || @position[:end_offset]
       @descendants_cache = nil
     end

@@ -44,6 +44,17 @@ RSpec.describe Parselly::Node do
       expect(token.position[:line]).to eq(1)
     end
 
+    it 'initializes position fields before a subclass exposes a read-only view' do
+      subclass = Class.new(described_class) do
+        def position
+          super.dup.freeze
+        end
+      end
+      node = subclass.new(:type_selector, 'x', line: 2, start_offset: 4, end_offset: 5)
+      expect(node.position).to eq(line: 2, start_offset: 4, end_offset: 5)
+      expect(node.source_range).to eq(4...5)
+    end
+
     it 'accepts range positions when a position hash is converted to keywords' do
       node = Parselly::Node.new(
         :type_selector,
