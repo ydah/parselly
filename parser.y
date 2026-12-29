@@ -41,15 +41,15 @@ rule
 
   combinator
     : CHILD
-      { result = Node.new(:child_combinator, '>', token_position(val[0])) }
+      { result = Node.new(:child_combinator, '>', val[0].position) }
     | ADJACENT
-      { result = Node.new(:adjacent_combinator, '+', token_position(val[0])) }
+      { result = Node.new(:adjacent_combinator, '+', val[0].position) }
     | SIBLING
-      { result = Node.new(:sibling_combinator, '~', token_position(val[0])) }
+      { result = Node.new(:sibling_combinator, '~', val[0].position) }
     | DESCENDANT
-      { result = Node.new(:descendant_combinator, ' ', token_position(val[0])) }
+      { result = Node.new(:descendant_combinator, ' ', val[0].position) }
     | COLUMN
-      { result = Node.new(:column_combinator, '||', token_position(val[0])) }
+      { result = Node.new(:column_combinator, '||', val[0].position) }
     ;
 
   compound_selector
@@ -75,26 +75,26 @@ rule
 
   type_selector
     : IDENT
-      { result = Node.new(:type_selector, token_value(val[0]), token_position(val[0]), raw_value: token_raw(val[0])) }
+      { result = Node.new(:type_selector, val[0].value, val[0].position, raw_value: val[0].raw) }
     | STAR
-      { result = Node.new(:universal_selector, '*', token_position(val[0])) }
+      { result = Node.new(:universal_selector, '*', val[0].position) }
     | IDENT PIPE IDENT
       {
         result = Node.new(
           :type_selector,
-          token_value(val[2]),
-          token_position(val[0]),
-          raw_value: "#{token_raw(val[0])}|#{token_raw(val[2])}",
-          namespace: token_value(val[0])
+          val[2].value,
+          val[0].position,
+          raw_value: "#{val[0].raw}|#{val[2].raw}",
+          namespace: val[0].value
         )
       }
     | STAR PIPE IDENT
       {
         result = Node.new(
           :type_selector,
-          token_value(val[2]),
-          token_position(val[0]),
-          raw_value: "*|#{token_raw(val[2])}",
+          val[2].value,
+          val[0].position,
+          raw_value: "*|#{val[2].raw}",
           namespace: '*'
         )
       }
@@ -102,9 +102,9 @@ rule
       {
         result = Node.new(
           :type_selector,
-          token_value(val[1]),
-          token_position(val[0]),
-          raw_value: "|#{token_raw(val[1])}",
+          val[1].value,
+          val[0].position,
+          raw_value: "|#{val[1].raw}",
           namespace: ''
         )
       }
@@ -113,9 +113,9 @@ rule
         result = Node.new(
           :universal_selector,
           '*',
-          token_position(val[0]),
-          raw_value: "#{token_raw(val[0])}|*",
-          namespace: token_value(val[0])
+          val[0].position,
+          raw_value: "#{val[0].raw}|*",
+          namespace: val[0].value
         )
       }
     | STAR PIPE STAR
@@ -123,7 +123,7 @@ rule
         result = Node.new(
           :universal_selector,
           '*',
-          token_position(val[0]),
+          val[0].position,
           raw_value: '*|*',
           namespace: '*'
         )
@@ -133,7 +133,7 @@ rule
         result = Node.new(
           :universal_selector,
           '*',
-          token_position(val[0]),
+          val[0].position,
           raw_value: '|*',
           namespace: ''
         )
@@ -155,12 +155,12 @@ rule
 
   id_selector
     : HASH IDENT
-      { result = Node.new(:id_selector, token_value(val[1]), token_position(val[0]), raw_value: token_raw(val[1])) }
+      { result = Node.new(:id_selector, val[1].value, val[0].position, raw_value: val[1].raw) }
     ;
 
   class_selector
     : DOT IDENT
-      { result = Node.new(:class_selector, token_value(val[1]), token_position(val[0]), raw_value: token_raw(val[1])) }
+      { result = Node.new(:class_selector, val[1].value, val[0].position, raw_value: val[1].raw) }
     ;
 
   attribute_selector
@@ -169,14 +169,14 @@ rule
         result = Node.new(
           :attribute_selector,
           val[1].value,
-          token_position(val[0]),
+          val[0].position,
           raw_value: val[1].raw_value,
           namespace: val[1].namespace
         )
       }
     | LBRACKET attribute_name attr_matcher attribute_value attr_modifier RBRACKET
       {
-        result = Node.new(:attribute_selector, nil, token_position(val[0]), modifier: val[4])
+        result = Node.new(:attribute_selector, nil, val[0].position, modifier: val[4])
         result.add_child(val[1])
         result.add_child(val[2])
         result.add_child(val[3])
@@ -186,25 +186,25 @@ rule
   attribute_name
     : IDENT
       {
-        result = Node.new(:attribute, token_value(val[0]), token_position(val[0]), raw_value: token_raw(val[0]))
+        result = Node.new(:attribute, val[0].value, val[0].position, raw_value: val[0].raw)
       }
     | IDENT PIPE IDENT
       {
         result = Node.new(
           :attribute,
-          token_value(val[2]),
-          token_position(val[0]),
-          raw_value: "#{token_raw(val[0])}|#{token_raw(val[2])}",
-          namespace: token_value(val[0])
+          val[2].value,
+          val[0].position,
+          raw_value: "#{val[0].raw}|#{val[2].raw}",
+          namespace: val[0].value
         )
       }
     | STAR PIPE IDENT
       {
         result = Node.new(
           :attribute,
-          token_value(val[2]),
-          token_position(val[0]),
-          raw_value: "*|#{token_raw(val[2])}",
+          val[2].value,
+          val[0].position,
+          raw_value: "*|#{val[2].raw}",
           namespace: '*'
         )
       }
@@ -212,9 +212,9 @@ rule
       {
         result = Node.new(
           :attribute,
-          token_value(val[1]),
-          token_position(val[0]),
-          raw_value: "|#{token_raw(val[1])}",
+          val[1].value,
+          val[0].position,
+          raw_value: "|#{val[1].raw}",
           namespace: ''
         )
       }
@@ -222,26 +222,26 @@ rule
 
   attr_matcher
     : EQUAL
-      { result = Node.new(:equal_operator, '=', token_position(val[0])) }
+      { result = Node.new(:equal_operator, '=', val[0].position) }
     | INCLUDES
-      { result = Node.new(:includes_operator, '~=', token_position(val[0])) }
+      { result = Node.new(:includes_operator, '~=', val[0].position) }
     | DASHMATCH
-      { result = Node.new(:dashmatch_operator, '|=', token_position(val[0])) }
+      { result = Node.new(:dashmatch_operator, '|=', val[0].position) }
     | PREFIXMATCH
-      { result = Node.new(:prefixmatch_operator, '^=', token_position(val[0])) }
+      { result = Node.new(:prefixmatch_operator, '^=', val[0].position) }
     | SUFFIXMATCH
-      { result = Node.new(:suffixmatch_operator, '$=', token_position(val[0])) }
+      { result = Node.new(:suffixmatch_operator, '$=', val[0].position) }
     | SUBSTRINGMATCH
-      { result = Node.new(:substringmatch_operator, '*=', token_position(val[0])) }
+      { result = Node.new(:substringmatch_operator, '*=', val[0].position) }
     ;
 
   attribute_value
     : STRING
-      { result = Node.new(:value, token_value(val[0]), token_position(val[0]), raw_value: token_raw(val[0]), quote: token_quote(val[0])) }
+      { result = Node.new(:value, val[0].value, val[0].position, raw_value: val[0].raw, quote: val[0].quote) }
     | IDENT
-      { result = Node.new(:value, token_value(val[0]), token_position(val[0]), raw_value: token_raw(val[0])) }
+      { result = Node.new(:value, val[0].value, val[0].position, raw_value: val[0].raw) }
     | NUMBER
-      { result = Node.new(:value, token_value(val[0]), token_position(val[0]), raw_value: token_raw(val[0])) }
+      { result = Node.new(:value, val[0].value, val[0].position, raw_value: val[0].raw) }
     ;
 
   attr_modifier
@@ -254,20 +254,20 @@ rule
   pseudo_class_selector
     : COLON IDENT
       {
-        name = token_value(val[1])
+        name = val[1].value
         node_type = LEGACY_PSEUDO_ELEMENT_NAMES.include?(pseudo_name(name)) ? :pseudo_element : :pseudo_class
-        result = Node.new(node_type, name, token_position(val[0]), raw_value: token_raw(val[1]), prefix: ':')
+        result = Node.new(node_type, name, val[0].position, raw_value: val[1].raw, prefix: ':')
       }
     | COLON IDENT LPAREN any_value RPAREN
       {
-        fn = Node.new(:pseudo_function, token_value(val[1]), token_position(val[0]), raw_value: token_raw(val[1]), prefix: ':')
+        fn = Node.new(:pseudo_function, val[1].value, val[0].position, raw_value: val[1].raw, prefix: ':')
         fn.add_child(val[3])
         validate_pseudo_function!(fn)
         result = fn
       }
     | COLON LANG LPAREN language_range (COMMA language_range)* RPAREN
       {
-        result = Node.new(:pseudo_function, token_value(val[1]), token_position(val[0]), raw_value: token_raw(val[1]), prefix: ':')
+        result = Node.new(:pseudo_function, val[1].value, val[0].position, raw_value: val[1].raw, prefix: ':')
         result.add_child(argument_node(val[3]))
         val[4].each { |pair| result.add_child(argument_node(pair[1])) }
       }
@@ -280,10 +280,10 @@ rule
 
   pseudo_element_selector
     : COLON COLON IDENT
-      { result = Node.new(:pseudo_element, token_value(val[2]), token_position(val[0]), raw_value: token_raw(val[2]), prefix: '::') }
+      { result = Node.new(:pseudo_element, val[2].value, val[0].position, raw_value: val[2].raw, prefix: '::') }
     | COLON COLON IDENT LPAREN any_value RPAREN
       {
-        fn = Node.new(:pseudo_element_function, token_value(val[2]), token_position(val[0]), raw_value: token_raw(val[2]), prefix: '::')
+        fn = Node.new(:pseudo_element_function, val[2].value, val[0].position, raw_value: val[2].raw, prefix: '::')
         fn.add_child(val[4])
         result = fn
       }
@@ -311,15 +311,15 @@ rule
 
   an_plus_b
     : nth_integer
-      { result = Node.new(:an_plus_b, val[0].join, token_position(val[0].first)) }
+      { result = Node.new(:an_plus_b, val[0].join, val[0].first.position) }
     | nth_integer IDENT nth_offset?
-      { result = Node.new(:an_plus_b, val.join, token_position(val[0].first)) }
+      { result = Node.new(:an_plus_b, val.join, val[0].first.position) }
     | NTH_IDENT nth_offset?
-      { result = Node.new(:an_plus_b, val.join, token_position(val[0])) }
+      { result = Node.new(:an_plus_b, val.join, val[0].position) }
     | SIGN IDENT nth_offset?
-      { result = Node.new(:an_plus_b, val.join, token_position(val[0])) }
+      { result = Node.new(:an_plus_b, val.join, val[0].position) }
     | IDENT nth_offset
-      { result = Node.new(:an_plus_b, val.join, token_position(val[0])) }
+      { result = Node.new(:an_plus_b, val.join, val[0].position) }
     ;
 
   nth_integer
@@ -438,7 +438,7 @@ def parse_selector_list_recovery
   end
   return if segments.size == 1
 
-  result = Node.new(:selector_list, nil, @tokens.first[2])
+  result = Node.new(:selector_list, nil, @tokens.first.position)
 
   segments.each do |segment|
     next if segment.empty?
@@ -506,24 +506,9 @@ def parse_error(message, position)
   end
 end
 
-def token_value(token)
-  token.respond_to?(:value) ? token.value : token
-end
-
-def token_raw(token)
-  token.respond_to?(:raw) ? token.raw : token_value(token)
-end
-
-def token_position(token)
-  token.respond_to?(:position) && token.position ? token.position : @current_position
-end
-
-def token_quote(token)
-  token.respond_to?(:quote) ? token.quote : nil
-end
-
 def argument_node(token)
-  Node.new(:argument, token_value(token), token_position(token), raw_value: token_raw(token), quote: token_quote(token))
+  quote = token.quote if token.respond_to?(:quote)
+  Node.new(:argument, token.value, token.position, raw_value: token.raw, quote: quote)
 end
 
 def pseudo_name(name)
@@ -531,11 +516,11 @@ def pseudo_name(name)
 end
 
 def attribute_modifier_value(token)
-  modifier = token_value(token).to_s
+  modifier = token.value.to_s
   normalized_modifier = modifier.downcase
   return normalized_modifier if ATTRIBUTE_MODIFIERS.include?(normalized_modifier)
 
-  raise_syntax_error("Parse error: invalid attribute modifier '#{modifier}'", token_position(token))
+  raise_syntax_error("Parse error: invalid attribute modifier '#{modifier}'", token.position)
 end
 
 def raise_syntax_error(message, position)
@@ -580,7 +565,7 @@ def preprocess_tokens!
 
     if previous && CAN_END_COMPOUND.include?(previous.type) &&
        CAN_START_COMPOUND.include?(token.type) && token_gap?(previous, token)
-      tokens << [:DESCENDANT, ' ', token.position]
+      tokens << Parselly::Lexer::Token.new(type: :DESCENDANT, value: ' ', position: token.position)
     end
     tokens << token
     previous = token
@@ -656,26 +641,23 @@ def validate_max_depth!(node)
 end
 
 def next_token
-  return [false, nil] if @index >= @tokens.size
+  token = @tokens[@index]
+  return [false, nil] unless token
 
-  token_type, token_value, token_position = @tokens[@index]
   @index += 1
-  @current_position = token_position
-
-  [token_type, parser_token_value(token_value, token_position)]
-end
-
-def parser_token_value(value, position)
-  if value.respond_to?(:position)
-    value.position ||= position if value.respond_to?(:position=)
-    return value
+  @current_position = token.position
+  value = token.value
+  case token.type
+  when :NUMBER, :SIGN, :NTH_OFFSET
+    value = Parselly::Lexer::TokenValue.new(value: value, raw: value, position: token.position)
+  else
+    value = token unless value.respond_to?(:position)
   end
-
-  Parselly::Lexer::TokenValue.new(value: value, raw: value, position: position)
+  [token.type, value]
 end
 
 def on_error(token_id, val, vstack)
   token_name = token_to_str(token_id) || '?'
   pos = @current_position || { line: '?', column: '?' }
-  raise_syntax_error("Parse error: unexpected #{token_name} '#{token_value(val)}' at #{pos[:line]}:#{pos[:column]}", pos)
+  raise_syntax_error("Parse error: unexpected #{token_name} '#{val&.value}' at #{pos[:line]}:#{pos[:column]}", pos)
 end
