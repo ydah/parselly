@@ -57,7 +57,6 @@ module Parselly
         return super if frozen? || !@owner
 
         nodes = [].replace(nodes)
-        # Parent links belong to individual nodes, even when subclasses compare them by value.
         added = {}.compare_by_identity
         nodes.each { |node| added[node] = true }
         raise ArgumentError, 'duplicate child' if added.size != nodes.size
@@ -74,7 +73,7 @@ module Parselly
         super(nodes)
         removed.each { |node| node.instance_variable_set(:@parent, nil) }
         parents.each_key do |parent|
-          parent.children.delete_if { |child| added.key?(child) }
+          parent.__send__(:child_list).delete_if { |child| added.key?(child) }
         end
         added.each_key { |node| node.instance_variable_set(:@parent, @owner) }
         self
@@ -141,7 +140,8 @@ module Parselly
       def validate_child!(node)
         raise ArgumentError, 'child must be a Parselly::Node' unless node.is_a?(Node)
         raise ArgumentError, 'duplicate child' if node.parent.equal?(@owner)
-        if node.frozen? || (node.parent && (node.parent.children.frozen? || node.ancestors.any?(&:frozen?)))
+        parent = node.parent
+        if node.frozen? || (parent && (parent.__send__(:child_list).frozen? || node.ancestors.any?(&:frozen?)))
           raise FrozenError, 'cannot move a frozen child'
         end
 
@@ -289,7 +289,7 @@ module Parselly
     def descendants
       return @descendants_cache if @descendants_cache
 
-      nodes = children.to_a
+      nodes = Array.new(children)
       nodes.each { |node| nodes.concat(node.children) unless node.children.empty? }
       nodes.freeze
       @descendants_cache = nodes unless frozen?
@@ -540,7 +540,7 @@ module Parselly
         case node.type
         when :selector_list
           if node.children.size > 1
-            list = SelectorScores.new(score, node.children.to_a, [0, 0, 0])
+            list = SelectorScores.new(score, Array.new(node.children), [0, 0, 0])
             stack << list << list.remaining.pop
             score = [0, 0, 0]
           else
@@ -602,7 +602,7 @@ module Parselly
         node.quote.freeze
         node.modifier.freeze
         node.prefix.freeze
-        node.children.freeze
+        node.child_list.freeze
         node.freeze
       end
     end
@@ -628,6 +628,10 @@ module Parselly
 
     protected
 
+    def child_list
+      @children
+    end
+
     def token_position
       @position
     end
@@ -640,7 +644,7 @@ module Parselly
     private
 
     def child_index(node)
-      children.index { |child| child.equal?(node) }
+      @children.index { |child| child.equal?(node) }
     end
 
     def initialize_copy(other)

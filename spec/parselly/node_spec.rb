@@ -830,6 +830,26 @@ RSpec.describe Parselly::Node do
     end
 
     describe 'mutation helpers' do
+      it 'moves children from the backing list when a subclass exposes a sorted view' do
+        sorted = Class.new(Parselly::Node) do
+          def children
+            super.sort_by(&:value).freeze
+          end
+        end
+        source = sorted.new(:selector_list)
+        target = described_class.new(:selector_list)
+        b, a, c = %w[b a c].map { |name| source.add_child(described_class.new(:type_selector, name)) }
+        expect(source.descendants).to eq([a, b, c])
+        expect(source.specificity).to eq([0, 0, 1])
+
+        target.add_child(a)
+        expect(source.descendants).to eq([b, c])
+        target.children = [a, c]
+        expect(source.children).to eq([b])
+        expect(source.descendants).to eq([b])
+        expect([a, b, c].map(&:parent)).to eq([target, source, target])
+      end
+
       context 'with nodes that compare by value' do
         let(:node_class) do
           Class.new(Parselly::Node) do
