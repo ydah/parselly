@@ -853,7 +853,7 @@ module Parselly
 
     SelectorScores = Struct.new(:parent_score, :remaining, :best) do
       def advance(score, stack)
-        self.best = score if (score <=> best).positive?
+        best.replace(score) if (score <=> best).positive?
         if remaining.empty?
           parent_score[0] += best[0]
           parent_score[1] += best[1]
@@ -861,7 +861,7 @@ module Parselly
           parent_score
         else
           stack << self << remaining.pop
-          [0, 0, 0]
+          score.fill(0)
         end
       end
     end

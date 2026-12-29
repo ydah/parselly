@@ -343,6 +343,16 @@ RSpec.describe Parselly::Node do
       expect(ast.specificity).to eq([1, 2, 1])
     end
 
+    it 'keeps the best score independent while comparing nested lists' do
+      source = ':is(#a, .b.c, div):not(:is(.d, span), #e.f), #g, #h.i, button'
+      ast = parser.parse(source, freeze: true)
+      scores = ast.specificities
+      expect(scores).to eq([[2, 1, 0], [1, 0, 0], [1, 1, 0], [0, 0, 1]])
+      expect(ast.specificity).to eq(scores.max)
+      scores.first.fill(0)
+      expect(ast.specificity).to eq([2, 1, 0])
+    end
+
     it 'returns one specificity per selector in source order, including duplicates' do
       ast = parser.parse('a, :is(.card, #main), a, .card')
 
