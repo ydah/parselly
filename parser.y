@@ -1,7 +1,7 @@
 class Parselly::Parser
   expect 0
   error_on_expect_mismatch
-  token IDENT STRING BAD_STRING NUMBER OF LANG MODIFIER
+  token IDENT STRING BAD_STRING NUMBER OF LANG IDENT_FUNCTION PART MODIFIER
         HASH DOT STAR
         LBRACKET RBRACKET
         LPAREN RPAREN
@@ -277,6 +277,11 @@ rule
         result.add_child(argument_node(val[3]))
         val[4].each { |pair| result.add_child(argument_node(pair[1])) }
       }
+    | COLON IDENT_FUNCTION LPAREN IDENT RPAREN
+      {
+        result = Node.new(:pseudo_function, val[1].value, val[0].position, raw_value: val[1].raw, prefix: ':')
+        result.add_child(argument_node(val[3]))
+      }
     ;
 
   language_range
@@ -292,6 +297,12 @@ rule
         fn = Node.new(:pseudo_element_function, val[2].value, val[0].position, raw_value: val[2].raw, prefix: '::')
         fn.add_child(val[4])
         result = fn
+      }
+    | COLON COLON PART LPAREN IDENT (DESCENDANT IDENT)* RPAREN
+      {
+        result = Node.new(:pseudo_element_function, val[2].value, val[0].position, raw_value: val[2].raw, prefix: '::')
+        result.add_child(argument_node(val[4]))
+        val[5].each { |pair| result.add_child(argument_node(pair[1])) }
       }
     ;
 
@@ -369,7 +380,7 @@ require 'set'
 
 CAN_END_COMPOUND = Set[:IDENT, :STAR, :RPAREN, :RBRACKET, :NUMBER].freeze
 SIGNIFICANT_SPACE_BEFORE = Set[:IDENT, :STAR, :DOT, :HASH, :LBRACKET, :COLON, :PIPE, :LPAREN].freeze
-SIGNIFICANT_SPACE_AFTER = (CAN_END_COMPOUND | [:DOT, :HASH, :COLON, :PIPE, :LANG]).freeze
+SIGNIFICANT_SPACE_AFTER = (CAN_END_COMPOUND | [:DOT, :HASH, :COLON, :PIPE, :LANG, :IDENT_FUNCTION, :PART]).freeze
 NTH_PSEUDO_NAMES = Set['nth-child', 'nth-last-child', 'nth-of-type', 'nth-last-of-type', 'nth-col', 'nth-last-col'].freeze
 AN_PLUS_B_REGEX = /\A(?:even|odd|[+-]?(?:\d*n(?:[+-]\d+)?|\d+))\z/i.freeze
 SELECTOR_LIST_PSEUDO_NAMES = Set['is', 'where', 'not'].freeze
@@ -521,8 +532,14 @@ def preprocess_tokens!
     case token.type
     when :LPAREN
       name = pseudo_name(previous.value) if previous&.type == :IDENT
-      if name == 'lang' && tokens[-2]&.first == :COLON && tokens[-3]&.first != :COLON
-        previous.type = :LANG
+      if tokens[-2]&.type == :COLON
+        if tokens[-3]&.type == :COLON
+          previous.type = :PART if name == 'part'
+        elsif name == 'lang'
+          previous.type = :LANG
+        elsif name == 'dir' || name == 'state'
+          previous.type = :IDENT_FUNCTION
+        end
       end
       nth_name = NTH_PSEUDO_NAMES.include?(name) ? name : nil
     when :RPAREN

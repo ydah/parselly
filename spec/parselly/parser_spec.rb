@@ -191,6 +191,40 @@ RSpec.describe Parselly::Parser do
       end
     end
 
+    it 'keeps direction, state and part names out of selector extraction' do
+      source = %q(button:DIR(rtl):state(is\2d open)::P\41 RT(i\63 on label))
+      ast = parser.parse(source)
+      args = ast.find_all(:argument)
+
+      expect(ast.type_names).to eq(['button'])
+      expect(ast.combinators).to be_empty
+      expect(ast.specificity).to eq([0, 2, 2])
+      expect(args.map(&:value)).to eq(%w[rtl is-open icon label])
+      expect(args.last.position).to include(offset: source.index('label'))
+      expect(ast.find_all(:pseudo_element_function).first.children).to eq(args.last(2))
+      expect(ast.to_selector(mode: :preserve)).to eq(source)
+      expect(ast.to_selector).to eq('button:DIR(rtl):state(is-open)::PART(icon label)')
+      expect(parser.parse(ast.to_selector).find_all(:argument).map(&:value)).to eq(args.map(&:value))
+    end
+
+    it 'selects identifier grammar only for the matching pseudo prefix' do
+      ast = parser.parse(':is(p:dir(auto), a:STATE(on)), x::dir(.a), :part(.b), ::state(.c)')
+      expect(ast.find_all(:argument).map(&:value)).to eq(%w[auto on])
+      expect(ast.classes).to eq(%w[a b c])
+      expect(ast.type_names).to eq(%w[p a x])
+    end
+
+    it 'rejects non-identifiers and wrong separators in identifier functions' do
+      invalid = [':dir()', ':dir(ltr rtl)', ':dir("rtl")', ':dir (rtl)', ':state(on, off)', ':state(.x)',
+                 '::part(42)', '::part(a, b)', '::part(#id)', '::part (x)', '::part(a > b)']
+      invalid.each do |selector|
+        expect { parser.parse(selector) }.to raise_error(Parselly::SyntaxError), selector
+      end
+      result = parser.parse('a, :dir(a b), ::part(icon, label), x:state(active)', tolerant: true)
+      expect(result.ast.to_selector).to eq('a, x:state(active)')
+      expect(result.errors.map { |error| error[:offset] }).to eq([10, 25])
+    end
+
     it 'supports nth-child selector arguments' do
       ast = parser.parse(':nth-child(2n+1 of li.important)')
       pseudo = find_all(ast, :pseudo_function).first

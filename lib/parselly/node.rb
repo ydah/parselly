@@ -308,7 +308,8 @@ module Parselly
           if node.type == :pseudo_function || node.type == :pseudo_element_function
             output << '('
             stack << ')'
-            push_selector_list(stack, node.children)
+            part = node.type == :pseudo_element_function && node.value.to_s.casecmp?('part')
+            push_selector_list(stack, node.children, part ? ' ' : ', ')
           end
         when :descendant_combinator
           output << ' '
@@ -537,12 +538,12 @@ module Parselly
       other.children.each { |child| add_child(child.dup_tree) }
     end
 
-    def push_selector_list(stack, children)
+    def push_selector_list(stack, children, separator = ', ')
       index = children.length
       while index.positive?
         index -= 1
         stack << children[index]
-        stack << ', ' if index.positive?
+        stack << separator if index.positive?
       end
     end
 
