@@ -67,3 +67,24 @@ selectors.each do |name, selector|
     ast.descendants
   end
 end
+
+rules = parser.parse('&:hover, > img, :where(&) .title', nesting: true)
+parent_score = parser.parse('article, #main').specificity
+raise 'Incorrect nesting score' unless rules.specificity(parent_specificity: parent_score) == [1, 1, 0]
+measure('nesting specificity', iterations) do
+  rules.specificity(parent_specificity: parent_score)
+end
+
+invalid = 'a, div >, [x=], :is(.card, #main)'
+result = parser.parse(invalid, tolerant: true)
+raise 'Incorrect recovery' unless result.errors.size == 2 && result.ast.to_selector == 'a, :is(.card, #main)'
+measure('tolerant recovery', iterations) do
+  parser.parse(invalid, tolerant: true)
+end
+
+long_input = '.card' * 2_500
+limited = parser.parse(long_input, max_tokens: 4, tolerant: true)
+raise 'Incorrect token limit' unless limited.empty? && limited.first_error[:offset] == 10
+measure('early token limit', iterations) do
+  parser.parse(long_input, max_tokens: 4, tolerant: true)
+end
