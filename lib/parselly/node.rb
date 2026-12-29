@@ -57,20 +57,26 @@ module Parselly
         return super if frozen? || !@owner
 
         nodes = [].replace(nodes)
-        raise ArgumentError, 'duplicate child' if nodes.uniq.size != nodes.size
+        # Parent links belong to individual nodes, even when subclasses compare them by value.
+        added = {}.compare_by_identity
+        nodes.each { |node| added[node] = true }
+        raise ArgumentError, 'duplicate child' if added.size != nodes.size
 
-        added = nodes - self
-        removed = self - nodes
-        added.each { |node| validate_child!(node) }
+        removed = reject { |node| added.delete(node) }
+        parents = {}.compare_by_identity
+        added.each_key do |node|
+          validate_child!(node)
+          parents[node.parent] = true if node.parent
+        end
         raise FrozenError, 'cannot detach a frozen child' if removed.any?(&:frozen?)
 
         @owner.__send__(:invalidate_cache)
         super(nodes)
         removed.each { |node| node.instance_variable_set(:@parent, nil) }
-        added.group_by(&:parent).each do |parent, moving|
-          parent.children.replace(parent.children - moving) if parent
+        parents.each_key do |parent|
+          parent.children.delete_if { |child| added.key?(child) }
         end
-        added.each { |node| node.instance_variable_set(:@parent, @owner) }
+        added.each_key { |node| node.instance_variable_set(:@parent, @owner) }
         self
       end
 
@@ -103,7 +109,7 @@ module Parselly
           result = updated.public_send(operation, *args, **options, &block)
           return enum_for(operation) if args.empty? && result.is_a?(Enumerator)
 
-          replace(updated) unless updated == self
+          replace(updated) unless size == updated.size && each_index.all? { |i| self[i].equal?(updated[i]) }
           result.equal?(updated) ? self : result
         end
       end
@@ -252,19 +258,19 @@ module Parselly
         return @children.delete_at(node_or_index)
       end
 
-      index = @children.index(node_or_index)
+      index = child_index(node_or_index)
       @children.delete_at(index) if index
     end
 
     def insert_before(reference_child, new_child)
-      index = @children.index(reference_child)
+      index = child_index(reference_child)
       return nil unless index
 
       insert_child(index, new_child)
     end
 
     def insert_after(reference_child, new_child)
-      index = @children.index(reference_child)
+      index = child_index(reference_child)
       return nil unless index
 
       insert_child(index + 1, new_child)
@@ -315,7 +321,7 @@ module Parselly
     def siblings
       return [] unless parent
 
-      parent.children.reject { |child| child == self }
+      parent.children.reject { |child| child.equal?(self) }
     end
 
     def to_tree(indent = 0)
@@ -632,6 +638,10 @@ module Parselly
     end
 
     private
+
+    def child_index(node)
+      children.index { |child| child.equal?(node) }
+    end
 
     def initialize_copy(other)
       super

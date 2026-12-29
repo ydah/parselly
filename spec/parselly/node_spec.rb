@@ -830,6 +830,53 @@ RSpec.describe Parselly::Node do
     end
 
     describe 'mutation helpers' do
+      context 'with nodes that compare by value' do
+        let(:node_class) do
+          Class.new(Parselly::Node) do
+            def ==(other)
+              other.is_a?(self.class) && value == other.value
+            end
+            alias eql? ==
+
+            def hash
+              value.hash
+            end
+          end
+        end
+
+        it 'finds, inserts and removes the intended instance among equal siblings' do
+          owner = described_class.new(:root)
+          first, second, extra = Array.new(3) { node_class.new(:class_selector, 'a') }
+          owner.add_child(first)
+          owner.add_child(second)
+          expect(first.siblings.first).to equal(second)
+          owner.insert_before(second, extra)
+          expect(owner.children[1]).to equal(extra)
+          expect(owner.remove_child(second)).to equal(second)
+          expect(second.parent).to be_nil
+          expect(owner.children.first).to equal(first)
+          expect(first.parent).to equal(owner)
+        end
+
+        it 'moves and reorders equal children from distinct equal parents' do
+          left, right, target = Array.new(3) { node_class.new(:root) }
+          first, second, third = Array.new(3) { node_class.new(:class_selector, 'a') }
+          left.add_child(first)
+          left.add_child(second)
+          right.add_child(third)
+          target.children = [second, third]
+          expect(left.children.first).to equal(first)
+          expect(first.parent).to equal(left)
+          expect(right.children).to be_empty
+          target.descendants
+          target.children.reverse!
+          expect(target.descendants.first).to equal(third)
+          expect(second.parent).to equal(target)
+          expect(third.parent).to equal(target)
+          expect { target.children = [first, first] }.to raise_error(ArgumentError)
+        end
+      end
+
       it 'moves a single replacement or insertion while keeping both trees consistent' do
         source = parser.parse('.a.b')
         target = parser.parse('.x.y')
