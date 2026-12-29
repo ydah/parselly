@@ -66,8 +66,11 @@ module Parselly
     Parser.new.parse(selector, **options)
   end
 
+  SIMPLE_IDENTIFIER = /\A[a-zA-Z_][\w-]*\z/.freeze
+  private_constant :SIMPLE_IDENTIFIER
+
   def sanitize(selector)
-    return selector.dup if selector.match?(/\A[a-zA-Z_][\w-]*\z/)
+    return selector.dup if SIMPLE_IDENTIFIER.match?(selector)
 
     selector.gsub(/\A-\z|\A\d|(?<=\A-)\d|[\x00-\x7F&&[^\w-]]/) do |char|
       case char

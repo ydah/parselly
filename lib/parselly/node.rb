@@ -276,11 +276,58 @@ module Parselly
       output = +''
       stack = [self]
       until stack.empty?
-        item = stack.pop
-        if item.is_a?(String)
-          output << item
+        node = stack.pop
+        if node.is_a?(String)
+          output << node
+          next
+        end
+
+        case node.type
+        when :selector_list
+          push_selector_list(stack, node.children)
+        when :selector
+          leading = COMBINATOR_TYPES[node.children.first&.type]
+          if leading
+            output << leading << ' ' unless leading == ' '
+            node.children.drop(1).reverse_each { |child| stack << child }
+          else
+            node.children.reverse_each { |child| stack << child }
+          end
+        when :type_selector, :universal_selector, :attribute
+          output << selector_name_for(node, mode)
+        when :id_selector
+          output << '#' << selector_identifier(node, mode)
+        when :class_selector
+          output << '.' << selector_identifier(node, mode)
+        when :attribute_selector
+          append_attribute(output, node, mode)
+        when :pseudo_class, :pseudo_element, :pseudo_function, :pseudo_element_function
+          prefix = node.type == :pseudo_element || node.type == :pseudo_element_function ? '::' : ':'
+          prefix = node.prefix if mode == :preserve && node.prefix
+          output << prefix << selector_identifier(node, mode)
+          if node.type == :pseudo_function || node.type == :pseudo_element_function
+            output << '('
+            stack << ')'
+            push_selector_list(stack, node.children)
+          end
+        when :descendant_combinator
+          output << ' '
+        when :child_combinator, :adjacent_combinator, :sibling_combinator, :column_combinator
+          output << ' ' << COMBINATOR_TYPES.fetch(node.type) << ' '
+        when :nth_selector_argument
+          stack << node.children[1] << ' of ' << node.children[0]
+        when :argument
+          if node.quote
+            append_string(output, node, mode, node.quote)
+          else
+            output << selector_identifier(node, mode)
+          end
+        when :an_plus_b, :value,
+             :equal_operator, :includes_operator, :dashmatch_operator,
+             :prefixmatch_operator, :suffixmatch_operator, :substringmatch_operator
+          output << node.value.to_s
         else
-          item.append_selector(output, stack, mode)
+          node.children.reverse_each { |child| stack << child }
         end
       end
       output
@@ -479,53 +526,6 @@ module Parselly
     end
     alias deep_dup dup_tree
 
-    protected
-
-    def append_selector(output, stack, mode)
-      case type
-      when :selector_list
-        push_selector_list(stack)
-      when :selector
-        leading = COMBINATOR_TYPES[children.first&.type]
-        if leading
-          output << leading << ' ' unless leading == ' '
-          children.drop(1).reverse_each { |child| stack << child }
-        else
-          children.reverse_each { |child| stack << child }
-        end
-      when :type_selector, :universal_selector, :attribute
-        output << selector_name_for(self, mode)
-      when :id_selector
-        output << '#' << selector_identifier(mode)
-      when :class_selector
-        output << '.' << selector_identifier(mode)
-      when :attribute_selector
-        output << build_attribute_selector(mode)
-      when :pseudo_class, :pseudo_element, :pseudo_function, :pseudo_element_function
-        prefix = type == :pseudo_element || type == :pseudo_element_function ? '::' : ':'
-        output << selector_prefix(mode, prefix) << selector_identifier(mode)
-        if type == :pseudo_function || type == :pseudo_element_function
-          output << '('
-          stack << ')'
-          push_selector_list(stack)
-        end
-      when :descendant_combinator
-        output << ' '
-      when :child_combinator, :adjacent_combinator, :sibling_combinator, :column_combinator
-        output << ' ' << COMBINATOR_TYPES.fetch(type) << ' '
-      when :nth_selector_argument
-        stack << children[1] << ' of ' << children[0]
-      when :argument
-        output << argument_selector(mode)
-      when :an_plus_b, :value,
-           :equal_operator, :includes_operator, :dashmatch_operator,
-           :prefixmatch_operator, :suffixmatch_operator, :substringmatch_operator
-        output << value.to_s
-      else
-        children.reverse_each { |child| stack << child }
-      end
-    end
-
     private
 
     def initialize_copy(other)
@@ -537,7 +537,7 @@ module Parselly
       other.children.each { |child| add_child(child.dup_tree) }
     end
 
-    def push_selector_list(stack)
+    def push_selector_list(stack, children)
       index = children.length
       while index.positive?
         index -= 1
@@ -637,16 +637,17 @@ module Parselly
       info
     end
 
-    def build_attribute_selector(mode)
-      if value
-        return "[#{selector_name_for(self, mode)}]"
+    def append_attribute(output, node, mode)
+      if node.value
+        output << '[' << selector_name_for(node, mode) << ']'
+        return
       end
 
       attr_name = nil
       operator = nil
       attr_value = nil
 
-      children.each do |child|
+      node.children.each do |child|
         case child.type
         when :attribute
           attr_name = selector_name_for(child, mode)
@@ -654,18 +655,23 @@ module Parselly
              :prefixmatch_operator, :suffixmatch_operator, :substringmatch_operator
           operator = child.value
         when :value
-          attr_value = attribute_value_for(child, mode)
+          attr_value = child
         end
       end
 
-      modifier_part = modifier ? " #{modifier}" : ''
-      operator && attr_value ? "[#{attr_name}#{operator}#{attr_value}#{modifier_part}]" : "[#{attr_name}]"
+      output << '[' << attr_name.to_s
+      if operator && attr_value
+        output << operator.to_s
+        append_string(output, attr_value, mode, '"')
+        output << ' ' << node.modifier.to_s if node.modifier
+      end
+      output << ']'
     end
 
     def selector_name_for(node, mode)
       return node.raw_value.to_s if mode == :preserve && node.raw_value
 
-      local = node.type == :universal_selector ? '*' : Parselly.sanitize(node.value.to_s)
+      local = node.type == :universal_selector ? '*' : selector_identifier(node, mode)
       return local if node.namespace.nil?
 
       wildcard = node.namespace == '*' && !node.raw_value.to_s.match?(/\A\\(?:\*|0{0,4}2a\s?)\|/i)
@@ -673,38 +679,23 @@ module Parselly
       "#{prefix}|#{local}"
     end
 
-    def attribute_value_for(node, mode)
-      if mode == :preserve
-        value = node.raw_value.to_s
-        return "#{node.quote}#{value}#{node.quote}" if node.quote
+    def selector_identifier(node, mode)
+      return node.raw_value.to_s if mode == :preserve && node.raw_value
 
-        return value
-      end
-
-      "\"#{escape_string(node.value.to_s)}\""
+      value = node.value.to_s
+      SIMPLE_IDENTIFIER.match?(value) ? value : Parselly.sanitize(value)
     end
 
-    def selector_identifier(mode)
-      return raw_value.to_s if mode == :preserve && raw_value
-
-      Parselly.sanitize(value.to_s)
+    def append_string(output, node, mode, delimiter)
+      delimiter = node.quote.to_s if mode == :preserve
+      text = mode == :preserve ? node.raw_value.to_s : escape_string(node.value.to_s, delimiter)
+      output << delimiter << text << delimiter
     end
 
-    def selector_prefix(mode, normalized_prefix)
-      mode == :preserve && prefix ? prefix : normalized_prefix
-    end
-
-    def argument_selector(mode)
-      if quote
-        text = mode == :preserve ? raw_value.to_s : escape_string(value.to_s, quote)
-        return "#{quote}#{text}#{quote}"
-      end
-
-      selector_identifier(mode)
-    end
-
-    def escape_string(string, delimiter = '"')
+    def escape_string(string, delimiter)
       escapes = delimiter == '"' ? /[\x00-\x1f\x7f"\\]/ : /[\x00-\x1f\x7f'\\]/
+      return string unless escapes.match?(string)
+
       string.gsub(escapes) do |char|
         case char
         when delimiter, '\\' then "\\#{char}"
