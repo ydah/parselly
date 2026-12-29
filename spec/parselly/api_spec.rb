@@ -78,6 +78,13 @@ RSpec.describe Parselly do
       expect(result.first_error).to include(line: 1, column: 1, offset: 0)
     end
 
+    it 'reports incompatible decoded escapes at the token that contains them' do
+      input = '.é\1f60a '.encode(Encoding::ISO_8859_1)
+      expect { described_class.parse(input) }.to raise_error(Parselly::LexError)
+      result = described_class.parse(input, tolerant: true)
+      expect(result.first_error).to include(line: 1, column: 2, offset: 1)
+    end
+
     it 'normalizes non-string input errors' do
       expect { described_class.parse(nil) }.to raise_error(Parselly::ParseError, /Input must be a String/)
 

@@ -267,6 +267,45 @@ RSpec.describe Parselly::Parser do
   end
 
   describe 'tolerant recovery' do
+    it 'reports each invalid list entry at its original offset' do
+      result = parser.parse('a, div >, [x=], :lang(en, "fr"), .ok', tolerant: true)
+
+      expect(result.ast.to_selector).to eq('a, :lang(en, "fr"), .ok')
+      expect(result.errors.map { |error| error[:offset] }).to eq([8, 13])
+    end
+
+    it 'preserves the selectors around lexical errors without splitting nested lists' do
+      source = "あ, ???, :is(.bad@, .ignored), #ok, :lang('x,y')"
+      result = parser.parse(source, tolerant: true, freeze: true)
+
+      expect(result.ast.to_selector).to eq("あ, #ok, :lang('x,y')")
+      expect(result.ast).to be_frozen
+      expect(result.errors.map { |e| e[:offset] }).to eq([source.b.index('?'), source.b.index('@')])
+      expect(result.first_error[:message]).to include('Unexpected character: ?')
+      expect { parser.parse(source) }.to raise_error(Parselly::LexError)
+    end
+
+    it 'keeps a complete prefix without turning a broken function into a pseudo-class' do
+      expect(parser.parse('a:is(> .bad)', tolerant: true).ast.to_selector).to eq('a')
+      expect(parser.parse('.a:not(.b, .c', tolerant: true).ast.to_selector).to eq('.a')
+      expect(parser.parse('a:hover > b[data-x=', tolerant: true).ast.to_selector).to eq('a:hover > b')
+      expect(parser.parse(':not(.b, .c', tolerant: true).ast).to be_nil
+      expect(parser.parse('.card(', tolerant: true).ast.to_selector).to eq('.card')
+      expect(parser.parse('a:is(.b)(', tolerant: true).ast.to_selector).to eq('a:is(.b)')
+    end
+
+    it 'keeps preceding selectors when the last entry has an unterminated comment' do
+      result = parser.parse("a, b,\r\n/* c, d", tolerant: true)
+      expect(result.ast.to_selector).to eq('a, b')
+      expect(result.first_error).to include(line: 2, column: 1, offset: 7)
+    end
+
+    it 'reports empty entries even if the entire list fails' do
+      result = parser.parse(',>,,', tolerant: true)
+      expect(result.ast).to be_nil
+      expect(result.errors.map { |error| error[:offset] }).to eq([0, 1, 3, 4])
+    end
+
     it 'keeps nested lists intact when recovering top-level selectors' do
       result = parser.parse(':is(.b, #c), div >, :has(> a, .x), span', tolerant: true)
 

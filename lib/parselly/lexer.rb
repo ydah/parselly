@@ -135,7 +135,7 @@ module Parselly
       @tokens = []
     end
 
-    def tokenize
+    def tokenize(tolerant: false)
       until @scanner.eos?
         skip_ignored
         break if @scanner.eos?
@@ -155,13 +155,23 @@ module Parselly
           @column += value.length
           @tokens << build_token(:NUMBER, value, start_position)
         else
-          char = @scanner.getch
-          raise_lexer_error("Unexpected character: #{char}", start_position)
+          if @scanner.match?(%r{/\*})
+            message = 'Unterminated comment'
+            @scanner.terminate
+          else
+            message = "Unexpected character: #{@scanner.getch}"
+            @column += 1
+          end
+          raise_lexer_error(message, start_position) unless tolerant
+
+          @tokens << build_token(:INVALID, lexer_error(message, start_position), start_position)
         end
       end
 
       @tokens << build_token(false, nil, current_position)
       @tokens
+    rescue Encoding::CompatibilityError
+      raise_lexer_error('Incompatible input encoding', start_position)
     end
 
     private
@@ -188,14 +198,8 @@ module Parselly
     end
 
     def skip_ignored
-      loop do
-        if (text = @scanner.scan(WHITESPACE_REGEX) || @scanner.scan(COMMENT_REGEX))
-          update_position(text)
-        elsif @scanner.match?(%r{/\*})
-          raise_lexer_error('Unterminated comment', current_position)
-        else
-          break
-        end
+      while (text = @scanner.scan(WHITESPACE_REGEX) || @scanner.scan(COMMENT_REGEX))
+        update_position(text)
       end
     end
 
@@ -279,14 +283,17 @@ module Parselly
       REPLACEMENT_CHARACTER
     end
 
-    def raise_lexer_error(message, position)
-      error = {
+    def lexer_error(message, position)
+      {
         message: "#{message} at #{position[:line]}:#{position[:column]} (offset #{position[:offset]})",
         line: position[:line],
         column: position[:column],
         offset: position[:offset]
       }
+    end
 
+    def raise_lexer_error(message, position)
+      error = lexer_error(message, position)
       if defined?(Parselly::LexError)
         raise Parselly::LexError, error
       end

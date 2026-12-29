@@ -373,95 +373,84 @@ ATTRIBUTE_MODIFIERS = Set['i', 's'].freeze
 
 ---- inner
 def parse(input, tolerant: false, max_length: nil, max_tokens: nil, max_depth: nil, freeze: false)
-  @errors = []
   @max_depth = max_depth
 
   unless input.is_a?(String)
-    error = parse_error('Input must be a String', { line: 1, column: 1, offset: 0 })
-    return Parselly::ParseResult.new(nil, [error]) if tolerant
-
-    raise Parselly::ParseError, error
+    raise Parselly::ParseError, parse_error('Input must be a String', { line: 1, column: 1, offset: 0 })
   end
 
   if max_length && input.length > max_length
-    error = parse_error("Input exceeds max_length #{max_length}", { line: 1, column: 1, offset: 0 })
-    return Parselly::ParseResult.new(nil, [error]) if tolerant
-
-    raise Parselly::ParseError, error
+    raise Parselly::ParseError, parse_error("Input exceeds max_length #{max_length}", { line: 1, column: 1, offset: 0 })
   end
 
-  begin
-    @tokens = Parselly::Lexer.new(input, max_tokens: max_tokens).tokenize
-  rescue Parselly::ParseError, RuntimeError => e
-    if tolerant
-      @errors << parse_error_from_exception(e)
-      return Parselly::ParseResult.new(nil, @errors)
-    end
-    raise
-  end
-
+  @tokens = Parselly::Lexer.new(input, max_tokens: max_tokens).tokenize(tolerant: tolerant)
   preprocess_tokens!
-  ast = tolerant ? parse_with_recovery : parse_from_tokens(@tokens)
+  errors = [] if tolerant
+  ast = tolerant ? parse_with_recovery(errors) : parse_from_tokens(@tokens)
   ast.freeze_tree if ast && freeze
-  tolerant ? Parselly::ParseResult.new(ast, @errors) : ast
+  tolerant ? Parselly::ParseResult.new(ast, errors) : ast
+rescue Parselly::ParseError => e
+  raise unless tolerant
+
+  Parselly::ParseResult.new(nil, [e.error])
+ensure
+  @tokens = nil
 end
 
-def parse_with_recovery
+def parse_with_recovery(errors)
   parse_from_tokens(@tokens)
-rescue Parselly::ParseError, RuntimeError => e
-  @errors << parse_error_from_exception(e)
-  limit = @index - 1
-  recovered = parse_selector_list_recovery
-  return recovered if recovered || !e.is_a?(Parselly::SyntaxError)
-
-  parse_partial_ast(limit)
-end
-
-def parse_selector_list_recovery
-  segments = [[]]
+rescue Parselly::ParseError => e
+  separators = []
   depth = 0
-  @tokens.each do |token|
-    case token.first
-    when :LPAREN
-      depth += 1
-    when :RPAREN
-      depth -= 1 if depth.positive?
-    when :COMMA
-      if depth.zero?
-        segments << []
-        next
-      end
-    when false
-      break
-    end
-    segments.last << token
-  end
-  return if segments.size == 1
-
-  result = Node.new(:selector_list, nil, @tokens.first.position)
-
-  segments.each do |segment|
-    next if segment.empty?
-
-    begin
-      parsed = parse_from_tokens(segment << @tokens.last)
-      result.add_child(parsed.children.first)
-    rescue Parselly::ParseError, RuntimeError
-      next
+  @tokens.each_with_index do |token, index|
+    case token.type
+    when :LPAREN then depth += 1
+    when :RPAREN then depth -= 1 if depth.positive?
+    when :COMMA then separators << index if depth.zero?
     end
   end
+  return recover_selector_list(separators, errors) unless separators.empty?
 
-  result unless result.children.empty?
+  errors << e.error
+  parse_partial_ast(e.error[:offset]) if e.is_a?(Parselly::SyntaxError)
 end
 
-def parse_partial_ast(limit)
-  while limit > 0
+def recover_selector_list(separators, errors)
+  result = nil
+  start = 0
+  separators << @tokens.length - 1
+  separators.each do |index|
+    segment = @tokens[start...index]
+    segment << Parselly::Lexer::Token.new(type: false, position: @tokens[index].position)
+    start = index + 1
     begin
-      return parse_from_tokens(@tokens.first(limit) << @tokens.last)
-    rescue Parselly::ParseError, RuntimeError
-      limit -= 1
+      parsed = parse_from_tokens(segment)
+      result ||= Node.new(:selector_list, nil, parsed.position)
+      result.add_child(parsed.children.first)
+    rescue Parselly::ParseError => e
+      errors << e.error
     end
   end
+  result
+end
+
+def parse_partial_ast(offset)
+  depth = 0
+  limit = nil
+  @tokens.each_with_index do |token, index|
+    break if token.position[:offset] >= offset
+
+    case token.type
+    when :LPAREN, :LBRACKET then depth += 1
+    when :RPAREN, :RBRACKET then depth -= 1
+    end
+    next unless depth.zero? && CAN_END_COMPOUND.include?(token.type)
+    next if token.type == :IDENT && @tokens[index - 1].type == :COLON && @tokens[index + 1].type == :LPAREN
+
+    limit = index + 1
+  end
+  parse_from_tokens(@tokens.first(limit) << @tokens.last) if limit
+rescue Parselly::ParseError
   nil
 end
 
@@ -475,22 +464,6 @@ def parse_from_tokens(tokens)
   ast
 ensure
   @tokens = original_tokens
-end
-
-def parse_error_from_exception(error)
-  return error.error if error.respond_to?(:error)
-
-  line = nil
-  column = nil
-  offset = nil
-  if error.message =~ /at (\d+):(\d+)/
-    line = Regexp.last_match(1).to_i
-    column = Regexp.last_match(2).to_i
-  end
-  if error.message =~ /offset (\d+)/
-    offset = Regexp.last_match(1).to_i
-  end
-  { message: error.message, line: line, column: column, offset: offset }
 end
 
 def parse_error(message, position)
@@ -648,6 +621,8 @@ def next_token
   @current_position = token.position
   value = token.value
   case token.type
+  when :INVALID
+    raise Parselly::LexError, value
   when :NUMBER, :SIGN, :NTH_OFFSET
     value = Parselly::Lexer::TokenValue.new(value: value, raw: value, position: token.position)
   else
