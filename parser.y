@@ -564,11 +564,10 @@ def bare_pseudo_node(tokens, prefix)
 end
 
 def an_plus_b_node(terms)
-  first = terms.first
-  first = first.first if first.is_a?(Array)
-  last = terms.last || terms[-2]
-  last = last.last if last.is_a?(Array)
-  Node.new(:an_plus_b, terms.join, first.position, last.position[:end_offset])
+  parts = terms.flatten(1)
+  parts.compact!
+  Node.new(:an_plus_b, parts.join, parts.first.position, parts.last.position[:end_offset],
+           raw_value: parts.map(&:raw).join)
 end
 
 def argument_node(token)

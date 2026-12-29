@@ -596,6 +596,20 @@ RSpec.describe Parselly::Node do
       expect(ast.find_all(:attribute).first.to_selector).to eq('\*|x')
     end
 
+    it 'retains escapes in An+B terms when serializing or editing an index' do
+      source = 'li:nth-child(2\6e + 1 of .row), :nth-last-child(\6f dd), :nth-of-type(-n- 3)'
+      ast = parser.parse(source)
+      preserved = 'li:nth-child(2\6e +1 of .row), :nth-last-child(\6f dd), :nth-of-type(-n-3)'
+      expect(ast.to_selector(mode: :preserve)).to eq(preserved)
+      expect(ast.to_selector).to eq('li:nth-child(2n+1 of .row), :nth-last-child(odd), :nth-of-type(-n-3)')
+      expect(parser.parse(preserved).specificities).to eq(ast.specificities)
+
+      index = ast.find_all(:an_plus_b).last
+      index.value.replace('even')
+      expect(index.to_selector).to eq('even')
+      expect(index.to_selector(mode: :preserve)).to eq('-n-3')
+    end
+
     it 'preserves escaped highlight names and adjacent view transition classes' do
       source = '::highlight(\2a ), ::view-transition-new(card.\66 ade.in), ::view-transition-old(.out)'
       ast = parser.parse(source, freeze: true)
