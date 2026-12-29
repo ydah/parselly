@@ -442,20 +442,13 @@ def parse(input, tolerant: false, max_length: nil, max_tokens: nil, max_depth: n
   end
 
   begin
-    @tokens = Parselly::Lexer.new(input).tokenize
+    @tokens = Parselly::Lexer.new(input, max_tokens: max_tokens).tokenize
   rescue Parselly::ParseError, RuntimeError => e
     if tolerant
       @errors << parse_error_from_exception(e)
       return Parselly::ParseResult.new(nil, @errors)
     end
     raise
-  end
-
-  if max_tokens && @tokens.size > max_tokens
-    error = parse_error("Input exceeds max_tokens #{max_tokens}", @tokens[max_tokens][2])
-    return Parselly::ParseResult.new(nil, [error]) if tolerant
-
-    raise Parselly::ParseError, error
   end
 
   preprocess_tokens!

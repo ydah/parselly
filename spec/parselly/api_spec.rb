@@ -50,6 +50,34 @@ RSpec.describe Parselly do
       expect(result.first_error).to include(line: 2, column: 1, offset: 5)
     end
 
+    it 'stops at the first excess token before lexing later invalid input' do
+      input = ".\0\r\n日本@"
+      error = {
+        message: 'Input exceeds max_tokens 2', line: 2, column: 1, offset: 4,
+        end_line: 2, end_column: 3, end_offset: 10
+      }
+
+      expect { described_class.parse(input, max_tokens: 2) }.to raise_error(Parselly::ParseError) do |e|
+        expect(e.error).to eq(error)
+      end
+      result = described_class.parse(input, max_tokens: 2, tolerant: true)
+      expect(result.ast).to be_nil
+      expect(result.errors).to eq([error])
+    end
+
+    it 'counts EOF against max_tokens after skipping trailing whitespace' do
+      expect(described_class.parse("a\r\n", max_tokens: 2).to_selector).to eq('a')
+      result = described_class.parse("a\r\n", max_tokens: 1, tolerant: true)
+      expect(result.first_error).to include(line: 2, column: 1, offset: 3, end_offset: 3)
+    end
+
+    it 'reports unsupported encodings as lexer errors' do
+      input = 'div'.encode(Encoding::UTF_16BE)
+      expect { described_class.parse(input) }.to raise_error(Parselly::LexError)
+      result = described_class.parse(input, tolerant: true)
+      expect(result.first_error).to include(line: 1, column: 1, offset: 0)
+    end
+
     it 'normalizes non-string input errors' do
       expect { described_class.parse(nil) }.to raise_error(Parselly::ParseError, /Input must be a String/)
 

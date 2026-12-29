@@ -123,13 +123,13 @@ module Parselly
 
     attr_reader :line, :column
 
-    def initialize(input)
+    def initialize(input, max_tokens: nil)
       unless input.valid_encoding?
         raise_lexer_error('Invalid input encoding', { line: 1, column: 1, offset: 0 })
       end
 
-      preprocessed_input, @offset_map = preprocess_input(input)
-      @scanner = StringScanner.new(preprocessed_input)
+      @scanner = StringScanner.new(preprocess_input(input))
+      @max_tokens = max_tokens
       @line = 1
       @column = 1
       @tokens = []
@@ -167,50 +167,24 @@ module Parselly
     private
 
     def preprocess_input(input)
-      if (input.encoding == Encoding::UTF_8 || input.ascii_only?) && !input.match?(/[\r\f\0]/)
-        return [input.dup, nil]
-      end
+      return input.dup unless input.match?(/[\r\f\0]/)
 
+      scanner = StringScanner.new(input)
       output = +''
-      offset_map = { 0 => 0 }
-      chars = input.each_char.to_a
-      original_offset = 0
-      index = 0
-
-      while index < chars.length
-        char = chars[index]
-        original_start = original_offset
-        original_offset += char.bytesize
-
-        if char == "\r"
-          if chars[index + 1] == "\n"
-            index += 1
-            original_offset += chars[index].bytesize
-          end
-          append_preprocessed(output, offset_map, "\n", original_start, original_offset)
-        elsif char == "\f"
-          append_preprocessed(output, offset_map, "\n", original_start, original_offset)
-        elsif char == "\0" || surrogate_codepoint?(char)
-          append_preprocessed(output, offset_map, REPLACEMENT_CHARACTER, original_start, original_offset)
-        else
-          append_preprocessed(output, offset_map, char, original_start, original_offset)
+      output << scanner.scan(/[^\r\f\0]*/)
+      @offset_changes = []
+      @offset_delta = 0
+      while (source = scanner.scan(/\r\n?|[\f\0]/))
+        replacement = source == "\0" ? REPLACEMENT_CHARACTER : "\n"
+        output << replacement
+        if source.bytesize != replacement.bytesize
+          @offset_changes << [output.bytesize, scanner.pos - output.bytesize]
         end
-
-        index += 1
+        output << scanner.scan(/[^\r\f\0]*/)
       end
-
-      offset_map[output.bytesize] = original_offset
-      [output, offset_map]
-    end
-
-    def append_preprocessed(output, offset_map, value, original_start, original_end)
-      offset_map[output.bytesize] = original_start
-      output << value
-      offset_map[output.bytesize] = original_end
-    end
-
-    def surrogate_codepoint?(char)
-      char.ord.between?(0xD800, 0xDFFF)
+      output
+    rescue Encoding::CompatibilityError
+      raise_lexer_error('Incompatible input encoding', { line: 1, column: 1, offset: 0 })
     end
 
     def skip_ignored
@@ -258,8 +232,13 @@ module Parselly
       { line: @line, column: @column, offset: original_offset(@scanner.pos) }
     end
 
-    def original_offset(preprocessed_offset)
-      @offset_map ? @offset_map.fetch(preprocessed_offset) : preprocessed_offset
+    def original_offset(offset)
+      return offset unless @offset_changes
+
+      while (change = @offset_changes.first) && change.first <= offset
+        @offset_delta = @offset_changes.shift.last
+      end
+      offset + @offset_delta
     end
 
     def build_token(type, value, position)
@@ -269,6 +248,14 @@ module Parselly
       position[:end_line] = @line
       position[:end_column] = @column
       position[:end_offset] = original_offset(@scanner.pos)
+
+      if @max_tokens && @tokens.size >= @max_tokens
+        message = "Input exceeds max_tokens #{@max_tokens}"
+        raise message unless defined?(Parselly::ParseError)
+
+        range = position.slice(:line, :column, :offset, :end_line, :end_column, :end_offset)
+        raise Parselly::ParseError, { message: message }.merge(range)
+      end
 
       value.position = position if value.respond_to?(:position=)
       Token.new(type: type, value: value, position: position)

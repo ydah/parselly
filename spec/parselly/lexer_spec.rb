@@ -244,6 +244,26 @@ RSpec.describe Parselly::Lexer do
         expect(crlf_tokens[1][2]).to include(line: 2, column: 1, offset: 5)
         expect(ff_tokens[1][2]).to include(line: 2, column: 1, offset: 4)
       end
+
+      it 'tracks original byte offsets across mixed replacements and comments' do
+        input = +"あ\0\0\r\n/*\r\n\0*/\f.😀\r\n"
+        lexer = described_class.new(input)
+        input.clear
+        tokens = lexer.tokenize
+
+        expect(tokens.first.value.to_s).to eq("あ\uFFFD\uFFFD")
+        expect(tokens.map { |token| token.position.values_at(:offset, :end_offset) })
+          .to eq([[0, 5], [15, 16], [16, 20], [22, 22]])
+        expect(tokens[1].position).to include(line: 4, column: 1)
+        expect(tokens.last.position).to include(line: 5, column: 1)
+      end
+
+      it 'retains byte offsets for ASCII-compatible encodings' do
+        input = "café\r\n.x".encode(Encoding::ISO_8859_1)
+        tokens = described_class.new(input).tokenize
+        expect(tokens.first.value.to_s).to eq('café'.encode(Encoding::ISO_8859_1))
+        expect(tokens[1].position).to include(line: 2, column: 1, offset: 6)
+      end
     end
 
     context 'whitespace handling' do
