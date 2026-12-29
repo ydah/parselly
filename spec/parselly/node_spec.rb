@@ -699,6 +699,20 @@ RSpec.describe Parselly::Node do
     end
 
     describe '#descendants' do
+      it 'accepts a subclass that enumerates its children without exposing the array' do
+        list = Class.new(Parselly::Node) do
+          def children
+            super.each
+          end
+        end.new(:selector_list)
+        first = list.add_child(described_class.new(:id_selector, 'main'))
+        last = list.add_child(described_class.new(:type_selector, 'article'))
+
+        expect(list.descendants).to eq([first, last])
+        expect(list.specificity).to eq([1, 0, 0])
+        expect(list.children.to_a).to eq([first, last])
+      end
+
       it 'keeps breadth-first order on a frozen tree' do
         ast = parser.parse('a.b, #c', freeze: true)
 

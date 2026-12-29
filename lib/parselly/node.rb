@@ -289,7 +289,7 @@ module Parselly
     def descendants
       return @descendants_cache if @descendants_cache
 
-      nodes = Array.new(children)
+      nodes = [*children]
       nodes.each { |node| nodes.concat(node.children) unless node.children.empty? }
       nodes.freeze
       @descendants_cache = nodes unless frozen?
@@ -547,7 +547,7 @@ module Parselly
         case node.type
         when :selector_list
           if node.children.size > 1
-            list = SelectorScores.new(score, Array.new(node.children), [0, 0, 0])
+            list = SelectorScores.new(score, [*node.children], [0, 0, 0])
             stack << list << list.remaining.pop
             score = [0, 0, 0]
           else
