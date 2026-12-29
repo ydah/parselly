@@ -109,6 +109,28 @@ RSpec.describe Parselly do
       expect(result.first_error).to include(line: 2, column: 1, offset: 5)
     end
 
+    it 'locates lexical errors in the original bytes in both modes' do
+      ["?", "/* bad\r\n木"].each do |invalid|
+        source = "あ,\r\n#{invalid}"
+        result = described_class.parse(source, tolerant: true)
+        expect(result.first_error).to include(offset: 6, end_offset: source.bytesize)
+        expect { described_class.parse(source) }.to raise_error(Parselly::LexError) do |error|
+          expect(error.error).to eq(result.first_error)
+          expect(source.byteslice(error.source_range)).to eq(invalid)
+        end
+      end
+      expect(described_class.parse("/*\r\nx", tolerant: true).first_error).to include(end_line: 2, end_column: 2)
+    end
+
+    it 'distinguishes a zero-width syntax error from a missing range' do
+      expect { described_class.parse('a >') }.to raise_error(Parselly::SyntaxError) do |error|
+        expect(error.source_range).to eq(3...3)
+      end
+      expect { described_class.parse(nil) }.to raise_error(Parselly::ParseError) do |error|
+        expect(error.source_range).to be_nil
+      end
+    end
+
     it 'tracks the end of unterminated comments when the token limit includes EOF' do
       input = "a, /* comment\r\n日本語"
       result = described_class.parse(input, tolerant: true, max_tokens: 3)

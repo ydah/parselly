@@ -195,7 +195,7 @@ module Parselly
     def scan_invalid(tolerant, position)
       if @scanner.match?(%r{/\*})
         message = 'Unterminated comment'
-        update_position(@scanner.rest) if tolerant
+        update_position(@scanner.rest)
         @scanner.terminate
       else
         message = "Unexpected character: #{@scanner.getch}"
@@ -296,12 +296,13 @@ module Parselly
     end
 
     def lexer_error(message, position)
-      {
-        message: "#{message} at #{position[:line]}:#{position[:column]} (offset #{position[:offset]})",
-        line: position[:line],
-        column: position[:column],
-        offset: position[:offset]
-      }
+      error = position.merge(message: "#{message} at #{position[:line]}:#{position[:column]} (offset #{position[:offset]})")
+      if @scanner
+        error[:end_line] = @line
+        error[:end_column] = @column
+        error[:end_offset] = original_offset(@scanner.pos)
+      end
+      error
     end
 
     def raise_lexer_error(message, position)

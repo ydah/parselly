@@ -48,6 +48,10 @@ module Parselly
       @error = error
       super(error[:message])
     end
+
+    def source_range
+      error[:offset]...error[:end_offset] if error[:offset] && error[:end_offset]
+    end
   end
 
   class LexError < ParseError; end
