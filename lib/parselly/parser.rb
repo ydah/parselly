@@ -655,6 +655,10 @@ end
 
 require 'set'
 
+module Parselly
+  class Parser < Racc::Parser
+
+module_eval(<<'...end parser.y/module_eval...', 'parser.y', 383)
 CAN_END_COMPOUND = Set[:IDENT, :STAR, :RPAREN, :RBRACKET, :NUMBER].freeze
 SIGNIFICANT_SPACE_BEFORE = Set[:IDENT, :STAR, :DOT, :HASH, :LBRACKET, :COLON, :PIPE, :LPAREN].freeze
 SIGNIFICANT_SPACE_AFTER = (CAN_END_COMPOUND | [:DOT, :HASH, :COLON, :PIPE, :LANG, :IDENT_FUNCTION, :PART]).freeze
@@ -663,10 +667,6 @@ AN_PLUS_B_REGEX = /\A(?:even|odd|[+-]?(?:\d*n(?:[+-]\d+)?|\d+))\z/i.freeze
 LEGACY_PSEUDO_ELEMENT_NAMES = Set['before', 'after', 'first-line', 'first-letter'].freeze
 ATTRIBUTE_MODIFIERS = Set['i', 's'].freeze
 
-module Parselly
-  class Parser < Racc::Parser
-
-module_eval(<<'...end parser.y/module_eval...', 'parser.y', 391)
 def parse(input, tolerant: false, relative: false, max_length: nil, max_tokens: nil, max_depth: nil, freeze: false)
   @relative = relative
   @max_depth = max_depth

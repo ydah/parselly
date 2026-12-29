@@ -1,6 +1,11 @@
 # frozen_string_literal: true
 
 RSpec.describe Parselly do
+  it 'keeps the selector grammar out of the application namespace' do
+    expect(Object.const_defined?(:ATTRIBUTE_MODIFIERS, false)).to be(false)
+    expect(Object.const_defined?(:NTH_PSEUDO_NAMES, false)).to be(false)
+  end
+
   describe '.parse' do
     it 'parses a selector via module-level API' do
       ast = described_class.parse('div#main.content')
