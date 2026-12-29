@@ -423,10 +423,7 @@ ATTRIBUTE_MODIFIERS = Set['i', 's'].freeze
 
 ---- inner
 def parse(input, tolerant: false, max_length: nil, max_tokens: nil, max_depth: nil, freeze: false)
-  @tolerant = tolerant
   @errors = []
-  @error_index = nil
-  @suppress_errors = false
   @max_depth = max_depth
   @freeze_tree = freeze
 
@@ -480,8 +477,10 @@ end
 
 def parse_with_recovery
   do_parse
-rescue Parselly::ParseError, RuntimeError
-  parse_selector_list_recovery || parse_partial_ast
+rescue Parselly::ParseError, RuntimeError => e
+  @errors << parse_error_from_exception(e)
+  limit = @index - 1
+  parse_selector_list_recovery || parse_partial_ast(limit)
 end
 
 def validate_or_recover_tolerant_ast(ast)
@@ -493,55 +492,47 @@ rescue Parselly::ParseError => e
 end
 
 def parse_selector_list_recovery(validate: false)
-  return nil unless @tokens && @tokens.any? { |token| token[0] == :COMMA }
-
-  eof_token = @tokens.last if @tokens.last && @tokens.last[0] == false
-  body_tokens = eof_token ? @tokens[0...-1] : @tokens
-  segments = []
-  current = []
-
-  body_tokens.each do |token|
-    if token[0] == :COMMA
-      segments << current
-      current = []
-    else
-      current << token
+  segments = [[]]
+  depth = 0
+  @tokens.each do |token|
+    case token.first
+    when :LPAREN
+      depth += 1
+    when :RPAREN
+      depth -= 1 if depth.positive?
+    when :COMMA
+      if depth.zero?
+        segments << []
+        next
+      end
+    when false
+      break
     end
+    segments.last << token
   end
-  segments << current
+  return if segments.size == 1
 
-  result = Node.new(:selector_list, nil, body_tokens.first&.[](2) || { line: 1, column: 1, offset: 0 })
-  recovered = false
+  result = Node.new(:selector_list, nil, @tokens.first[2])
 
   segments.each do |segment|
     next if segment.empty?
 
     begin
-      parsed = parse_from_tokens(segment + [eof_token || [false, nil, segment.last[2]]], suppress_errors: true)
+      parsed = parse_from_tokens(segment << @tokens.last)
       finalize_ast(parsed) if validate
-      result.add_child(parsed)
-      recovered = true
+      result.add_child(parsed.children.first)
     rescue Parselly::ParseError, RuntimeError
       next
     end
   end
 
-  recovered ? result : nil
+  result unless result.children.empty?
 end
 
-def parse_partial_ast
-  return nil unless @tokens && !@tokens.empty?
-
-  eof_token = @tokens.last if @tokens.last && @tokens.last[0] == false
-  tokens = @tokens.dup
-  tokens.pop if eof_token
-  limit = @error_index || tokens.length
-
+def parse_partial_ast(limit)
   while limit > 0
-    truncated = tokens[0...limit]
-    truncated << eof_token if eof_token
     begin
-      return parse_from_tokens(truncated, suppress_errors: true)
+      return parse_from_tokens(@tokens.first(limit) << @tokens.last)
     rescue Parselly::ParseError, RuntimeError
       limit -= 1
     end
@@ -549,14 +540,14 @@ def parse_partial_ast
   nil
 end
 
-def parse_from_tokens(tokens, suppress_errors: false)
+def parse_from_tokens(tokens)
+  original_tokens = @tokens
   @tokens = tokens
   @index = 0
   @current_position = { line: 1, column: 1, offset: 0 }
-  @suppress_errors = suppress_errors
   do_parse
 ensure
-  @suppress_errors = false
+  @tokens = original_tokens
 end
 
 def parse_error_from_exception(error)
@@ -617,12 +608,7 @@ def attribute_modifier_value(token)
 end
 
 def raise_syntax_error(message, position)
-  error = parse_error(message, position)
-  if @tolerant
-    @errors << error unless @suppress_errors
-    @error_index ||= [@index - 1, 0].max
-  end
-  raise Parselly::SyntaxError, error
+  raise Parselly::SyntaxError, parse_error(message, position)
 end
 
 def preprocess_tokens!

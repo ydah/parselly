@@ -197,6 +197,34 @@ RSpec.describe Parselly::Parser do
   end
 
   describe 'tolerant recovery' do
+    it 'keeps nested lists intact when recovering top-level selectors' do
+      result = parser.parse(':is(.b, #c), div >, :has(> a, .x), span', tolerant: true)
+
+      expect(result).to be_failure
+      expect(result.ast.to_selector).to eq(':is(.b, #c), :has(> a, .x), span')
+      expect(result.ast.specificities).to eq([[1, 0, 0], [0, 1, 0], [0, 0, 1]])
+      expect(result.ast.children.map(&:type)).to eq([:simple_selector_sequence] * 3)
+    end
+
+    it 'reports invalid An+B expressions even when a partial selector parses' do
+      result = parser.parse(':nth-child(foo of .x)', tolerant: true)
+
+      expect(result).to be_failure
+      expect(result.first_error).to include(offset: 11)
+    end
+
+    it 'validates recovered entries against the original list' do
+      result = parser.parse('div >, :nth-child(foo), :is(.a, .b), span', tolerant: true)
+
+      expect(result.ast.to_selector).to eq(':is(.a, .b), span')
+    end
+
+    it 'keeps quoted commas and resumes after a broken attribute' do
+      result = parser.parse('[title="x,y"], [oops, span', tolerant: true)
+
+      expect(result.ast.to_selector).to eq('[title="x,y"], span')
+    end
+
     it 'recovers valid selector-list entries after an invalid entry' do
       result = parser.parse('div, [=bad], span', tolerant: true)
 
