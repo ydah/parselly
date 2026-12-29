@@ -471,6 +471,15 @@ RSpec.describe Parselly::Node do
     end
 
     describe '#descendants' do
+      it 'keeps breadth-first order on a frozen tree' do
+        ast = parser.parse('a.b, #c', freeze: true)
+
+        expect(ast.descendants.map(&:type)).to eq([
+          :simple_selector_sequence, :simple_selector_sequence, :type_selector, :class_selector, :id_selector
+        ])
+        expect(ast.children.first.descendants.map(&:value)).to eq(%w[a b])
+      end
+
       it 'returns empty array when no children' do
         node = Parselly::Node.new(:type_selector, 'div')
         expect(node.descendants).to eq([])
@@ -623,6 +632,38 @@ RSpec.describe Parselly::Node do
     end
 
     describe 'mutation helpers' do
+      it 'protects the contents and source positions of a frozen tree' do
+        ast = parser.parse('svg|a.item[data-state="on" i]', freeze: true)
+        expect { ast.classes.first << 's' }.to raise_error(FrozenError)
+        expect { ast.position[:line] = 10 }.to raise_error(FrozenError)
+        expect { ast.attribute_selectors.first[:raw_value].clear }.to raise_error(FrozenError)
+        expect { ast.type_selectors.first[:namespace].clear }.to raise_error(FrozenError)
+      end
+
+      it 'allows in-place edits on a deep copy without changing the original' do
+        source = 'svg|a.item[data-state="on" i]'
+        ast = parser.parse(source)
+        copy = ast.deep_dup
+        copy.classes.first.upcase!
+        copy.type_selectors.first[:namespace].replace('math')
+        copy.attribute_selectors.first[:raw_value].clear
+        copy.position[:line] = 10
+
+        expect(ast.to_selector).to eq(source)
+        expect(ast.to_selector(mode: :preserve)).to eq(source)
+        expect(ast.position[:line]).to eq(1)
+        expect(copy.to_selector).to eq('math|a.ITEM[data-state="on" i]')
+        expect(copy.find_all(:class_selector).first.ancestors.last).to equal(copy)
+      end
+
+      it 'returns editable nodes when duplicating a frozen tree' do
+        ast = parser.parse('.a', freeze: true)
+        copy = ast.dup_tree
+        copy.classes.first << 'b'
+        expect(copy.to_selector).to eq('.ab')
+        expect(ast.to_selector).to eq('.a')
+      end
+
       it 'keeps parent links and descendant cache valid for direct children mutation' do
         parent = Parselly::Node.new(:selector_list)
         child = Parselly::Node.new(:type_selector, 'div')

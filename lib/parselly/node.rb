@@ -192,16 +192,11 @@ module Parselly
     def descendants
       return @descendants_cache if @descendants_cache
 
-      @descendants_cache = []
-      queue = @children.to_a
-      index = 0
-      while index < queue.length
-        node = queue[index]
-        @descendants_cache << node
-        queue.concat(node.children) unless node.children.empty?
-        index += 1
-      end
-      @descendants_cache
+      nodes = children.to_a
+      nodes.each { |node| nodes.concat(node.children) unless node.children.empty? }
+      nodes.freeze
+      @descendants_cache = nodes unless frozen?
+      nodes
     end
 
     def each
@@ -211,7 +206,7 @@ module Parselly
       until stack.empty?
         node = stack.pop
         yield node
-        stack.concat(node.children.reverse) unless node.children.empty?
+        node.children.reverse_each { |child| stack << child }
       end
 
       self
@@ -437,28 +432,47 @@ module Parselly
     end
 
     def freeze_tree
-      children.each(&:freeze_tree)
-      children.freeze
-      freeze
+      each do |node|
+        node.value.freeze
+        node.raw_value.freeze
+        node.position.freeze
+        node.namespace.freeze
+        node.quote.freeze
+        node.modifier.freeze
+        node.prefix.freeze
+        node.children.freeze
+        node.freeze
+      end
     end
 
     def dup_tree
-      duplicate = self.class.new(
-        type,
-        value,
-        position.dup,
-        raw_value: raw_value,
-        namespace: namespace,
-        quote: quote,
-        modifier: modifier,
-        prefix: prefix
-      )
-      children.each { |child| duplicate.add_child(child.dup_tree) }
-      duplicate
+      map_tree do |node, children|
+        duplicate = node.class.new(
+          node.type,
+          node.value.dup,
+          node.position,
+          raw_value: node.raw_value.dup,
+          namespace: node.namespace.dup,
+          quote: node.quote.dup,
+          modifier: node.modifier.dup,
+          prefix: node.prefix.dup
+        )
+        duplicate.children.concat(children)
+        duplicate
+      end
     end
     alias deep_dup dup_tree
 
     private
+
+    def map_tree
+      results = []
+      each.to_a.reverse_each do |node|
+        children = node.children.map { results.pop }
+        results << yield(node, children)
+      end
+      results.first
+    end
 
     def adopt_child(node)
       raise ArgumentError, 'child must be a Parselly::Node' unless node.is_a?(Node)
