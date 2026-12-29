@@ -88,6 +88,9 @@ raise 'Incorrect list recovery' unless recovered.errors.size == 1 && recovered.a
 measure('late list error', iterations) do
   parser.parse(late_error, tolerant: true)
 end
+measure('list deep_dup', iterations) do
+  recovered.ast.deep_dup
+end
 
 long_input = '.card' * 2_500
 limited = parser.parse(long_input, max_tokens: 4, tolerant: true)

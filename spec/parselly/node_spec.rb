@@ -57,6 +57,14 @@ RSpec.describe Parselly::Node do
       expect(token.position[:line]).to eq(1)
     end
 
+    it 'takes a snapshot of a mutable token position' do
+      position = Parselly::Lexer.new('abc', compact_positions: true).tokenize.first.position.dup
+      node = described_class.new(:type_selector, 'abc', position)
+      copy = node.deep_dup
+      position.line = 12
+      expect([node, copy].map { |item| item.position[:line] }).to eq([1, 1])
+    end
+
     it 'initializes position fields before a subclass exposes a read-only view' do
       subclass = Class.new(described_class) do
         def position
@@ -1119,9 +1127,22 @@ RSpec.describe Parselly::Node do
         expect(ast.to_selector).to eq('.a')
       end
 
+      it 'keeps positions independent when either tree reads them first' do
+        ast = parser.parse("あ,\r\n.b")
+        copy = ast.deep_dup
+        copy.children.last.position[:line] = 99
+        ast.children.first.position[:offset] = 8
+
+        expect(ast.children.last.position[:line]).to eq(2)
+        expect(copy.children.first.position[:offset]).to eq(0)
+        expect(copy.children.map(&:source_range)).to eq([0...3, 6...8])
+      end
+
       it 'preserves source ranges without changing how subclasses are constructed' do
         subclass = Class.new(Parselly::Node) do
           def initialize(type, value = nil, position = {}, **options)
+            raise ArgumentError unless position.is_a?(Hash)
+
             super
           end
         end
@@ -1131,6 +1152,9 @@ RSpec.describe Parselly::Node do
         expect(copy).to be_a(subclass)
         expect(copy.position[:offset]).to eq(9)
         expect(copy.source_range).to eq(2...4)
+
+        node.position = Parselly::Lexer.new('abc', compact_positions: true).tokenize.first.position
+        expect(node.deep_dup.position[:column]).to eq(1)
       end
 
       it 'does not infer an original range from a later position assignment when copying' do

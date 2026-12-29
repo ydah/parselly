@@ -174,7 +174,7 @@ module Parselly
       @prefix = prefix
 
       position = position.token_position if position.is_a?(Node)
-      if position.is_a?(TokenPosition) && line.nil? && column.nil? && offset.nil? &&
+      if position.is_a?(TokenPosition) && position.frozen? && line.nil? && column.nil? && offset.nil? &&
          start_line.nil? && start_column.nil? && start_offset.nil? &&
          end_line.nil? && end_column.nil? && end_offset.nil?
         @position = position
@@ -621,7 +621,7 @@ module Parselly
         duplicate = node.class.new(
           node.type,
           node.value.dup,
-          node.position,
+          node.instance_of?(Node) ? node.token_position : node.position,
           raw_value: node.raw_value.dup,
           namespace: node.namespace.dup,
           quote: node.quote.dup,
