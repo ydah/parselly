@@ -38,6 +38,13 @@ RSpec.describe Parselly do
       expect(Parselly.sanitize(input)).to eq(input)
     end
 
+    it 'round-trips multibyte characters after a single ASCII character' do
+      %w[a日本語 -😀].each do |name|
+        expect(Parselly.sanitize(name)).to eq(name)
+        expect(Parselly.parse(".#{name}").to_selector).to eq(".#{name}")
+      end
+    end
+
     it 'escapes special characters' do
       input = '!@#$%^&*()'
       expected = '\\!\\@\\#\\$\\%\\^\\&\\*\\(\\)'

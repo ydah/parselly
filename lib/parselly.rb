@@ -68,6 +68,8 @@ module Parselly
   end
 
   def sanitize(selector)
+    return selector.dup if selector.match?(/\A[a-zA-Z_][\w-]*\z/)
+
     scanner = StringScanner.new(selector)
     result = +''
 
@@ -86,8 +88,7 @@ module Parselly
       elsif scanner.pos.zero? && scanner.scan(/\d/)
         result << escaped_hex(scanner.matched)
       # Second character is a digit and first is `-`
-      elsif scanner.pos == 1 && scanner.peek(1).match?(/\d/) &&
-            scanner.string.start_with?('-') && scanner.scan(/\d/)
+      elsif scanner.pos == 1 && scanner.string.start_with?('-') && scanner.scan(/\d/)
         result << escaped_hex(scanner.matched)
       # Alphanumeric characters, `-`, `_`
       elsif scanner.scan(/[a-zA-Z0-9\-_]/)
