@@ -558,6 +558,36 @@ RSpec.describe Parselly::Parser do
   end
 
   describe 'invalid selector fixtures' do
+    it 'explains missing names, operands and closing delimiters at the original end position' do
+      {
+        '' => 'expected a selector',
+        'a,' => "expected a selector after ','",
+        'a >' => "expected a selector after '>'",
+        'a#' => "expected an identifier after '#'",
+        'a.' => "expected an identifier after '.'",
+        'a[' => 'expected an attribute name',
+        '[x^=' => "expected an attribute value after '^='",
+        ':has(' => 'expected a function argument',
+        ':lang(en,' => "expected another argument after ','",
+        ':not(:is(a, b)' => "expected ')'",
+        ":has(> あ\r\n[lang" => "expected ']'"
+      }.each do |source, reason|
+        expect { parser.parse(source) }.to raise_error(Parselly::SyntaxError) do |error|
+          expect(error.message).to include(reason)
+          expect(error.source_range).to eq(source.bytesize...source.bytesize)
+        end
+      end
+    end
+
+    it 'identifies each incomplete selector in a recovered list' do
+      result = parser.parse('a, b >, c., . bad, d', tolerant: true)
+      expect(result.ast.to_selector).to eq('a, d')
+      expect(result.errors.map { |error| error[:message] }).to match([
+        /expected a selector after '>'/, /expected an identifier after '\.'/,
+        /unexpected whitespace/
+      ])
+    end
+
     it 'rejects malformed selectors in strict mode' do
       selectors = [
         'div..foo',

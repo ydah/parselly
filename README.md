@@ -125,6 +125,8 @@ ast.find_all { |node| node.value == 'state' }.first.to_selector
 
 Strict parsing raises `Parselly::LexError` or `Parselly::SyntaxError` for invalid selectors. Both inherit from `Parselly::ParseError`. The exception's `error` hash includes a message, one-based line and column, and a zero-based byte offset in the original string.
 
+When both offsets are available, `exception.source_range` returns `error[:offset]...error[:end_offset]`. A missing token at the end of the input has a zero-length range. Errors without an end offset, such as an invalid input encoding, return `nil` for the range.
+
 With `tolerant: true`, the result keeps complete top-level selectors and reports one error per invalid entry in source order. A single incomplete selector can return its valid prefix. Check `success?` even when `ast` is present.
 
 ```ruby

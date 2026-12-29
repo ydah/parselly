@@ -638,7 +638,43 @@ def next_token
 end
 
 def on_error(token_id, val, vstack)
-  token_name = token_to_str(token_id) || '?'
   pos = @current_position || { line: '?', column: '?' }
-  raise_syntax_error("Parse error: unexpected #{token_name} '#{val&.value}' at #{pos[:line]}:#{pos[:column]}", pos)
+  reason = if token_id.zero?
+             end_of_input_error(vstack)
+           elsif val.is_a?(Parselly::Lexer::Token) && val.type == :DESCENDANT
+             'unexpected whitespace'
+           else
+             "unexpected #{token_to_str(token_id) || '?'} '#{val&.value}'"
+           end
+  raise_syntax_error("Parse error: #{reason} at #{pos[:line]}:#{pos[:column]}", pos)
+end
+
+def end_of_input_error(stack)
+  previous = @tokens[-2]
+  return 'expected a selector' unless previous
+
+  case previous.type
+  when :LBRACKET
+    return 'expected an attribute name'
+  when :LPAREN
+    return 'expected a function argument'
+  when :HASH, :DOT, :COLON
+    return "expected an identifier after '#{previous.value}'"
+  when :EQUAL, :INCLUDES, :DASHMATCH, :PREFIXMATCH, :SUFFIXMATCH, :SUBSTRINGMATCH
+    return "expected an attribute value after '#{previous.value}'"
+  when :CHILD, :ADJACENT, :SIBLING, :COLUMN
+    return "expected a selector after '#{previous.value}'"
+  end
+
+  stack.reverse_each do |item|
+    next unless item.is_a?(Parselly::Lexer::Token)
+
+    if item.type == :LPAREN
+      return "expected another argument after ','" if previous.type == :COMMA
+
+      return "expected ')' before end of input"
+    end
+    return "expected ']' before end of input" if item.type == :LBRACKET
+  end
+  previous.type == :COMMA ? "expected a selector after ','" : 'unexpected end of input'
 end
