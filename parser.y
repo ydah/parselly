@@ -9,9 +9,15 @@ class Parselly::Parser
         CHILD ADJACENT SIBLING DESCENDANT COLUMN
         EQUAL INCLUDES DASHMATCH
         PREFIXMATCH SUFFIXMATCH SUBSTRINGMATCH
-        MINUS PIPE SIGN NTH_IDENT NTH_OFFSET
+        MINUS PIPE SIGN NTH_IDENT NTH_OFFSET RELATIVE_START
 
 rule
+  selector_input
+    : selector_list
+    | RELATIVE_START relative_selector_list
+      { result = val[1] }
+    ;
+
   selector_list
     : complex_selector (COMMA complex_selector)*
       {
@@ -372,7 +378,8 @@ LEGACY_PSEUDO_ELEMENT_NAMES = Set['before', 'after', 'first-line', 'first-letter
 ATTRIBUTE_MODIFIERS = Set['i', 's'].freeze
 
 ---- inner
-def parse(input, tolerant: false, max_length: nil, max_tokens: nil, max_depth: nil, freeze: false)
+def parse(input, tolerant: false, relative: false, max_length: nil, max_tokens: nil, max_depth: nil, freeze: false)
+  @relative = relative
   @max_depth = max_depth
 
   unless input.is_a?(String)
@@ -457,7 +464,7 @@ end
 def parse_from_tokens(tokens)
   original_tokens = @tokens
   @tokens = tokens
-  @index = 0
+  @index = @relative ? -1 : 0
   @current_position = { line: 1, column: 1, offset: 0 }
   ast = do_parse
   validate_max_depth!(ast) if @max_depth
@@ -623,6 +630,11 @@ def validate_max_depth!(node)
 end
 
 def next_token
+  if @index == -1
+    @index = 0
+    return [:RELATIVE_START, nil]
+  end
+
   token = @tokens[@index]
   return [false, nil] unless token
 

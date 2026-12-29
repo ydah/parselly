@@ -9,6 +9,40 @@ RSpec.describe Parselly do
       expect(ast).to respond_to(:type)
     end
 
+    it 'parses standalone relative selector lists when requested' do
+      source = '> img, + .next, ~ #last, || td, a span'
+      ast = described_class.parse(source, relative: true)
+
+      expect(ast.to_selector).to eq(source)
+      expect(ast.specificities).to eq([[0, 0, 1], [0, 1, 0], [1, 0, 0], [0, 0, 1], [0, 0, 2]])
+    end
+
+    it 'keeps relative mode local to the requested parse and its outer list' do
+      parser = Parselly::Parser.new
+      expect(parser.parse('> a', relative: true).to_selector).to eq('> a')
+      expect { parser.parse('> a') }.to raise_error(Parselly::SyntaxError)
+      expect { parser.parse(':is(> a)', relative: true) }.to raise_error(Parselly::SyntaxError)
+      expect { parser.parse(':nth-child(2n of > a)', relative: true) }.to raise_error(Parselly::SyntaxError)
+    end
+
+    it 'uses original positions and limits for relative selectors' do
+      ast = described_class.parse("\r\n>あ", relative: true, max_tokens: 3, max_length: 4, max_depth: 4)
+
+      expect(ast.position).to include(line: 2, column: 1, offset: 2)
+      expect { described_class.parse('>a', relative: true, max_tokens: 2) }
+        .to raise_error(Parselly::ParseError, /max_tokens/)
+    end
+
+    it 'recovers relative entries and incomplete prefixes in tolerant mode' do
+      result = described_class.parse('> あ, +, ~ a', relative: true, tolerant: true, freeze: true)
+      expect(result.ast.to_selector).to eq('> あ, ~ a')
+      expect(result.ast).to be_frozen
+      expect(result.first_error).to include(offset: 8)
+
+      partial = described_class.parse('> a +', relative: true, tolerant: true)
+      expect(partial.ast.to_selector).to eq('> a')
+    end
+
     it 'returns partial AST and errors in tolerant mode' do
       result = described_class.parse('div >', tolerant: true)
 
