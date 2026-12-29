@@ -15,6 +15,22 @@ RSpec.describe Parselly::Node do
       expect(node.position).to eq({ line: 1, column: 2, offset: 3 })
     end
 
+    it 'keeps parsed positions independent even when several nodes share a start token' do
+      ast = parser.parse("あ\r\n .card")
+      sequence = ast.find_all(:simple_selector_sequence).last
+      klass = sequence.children.first
+      position = klass.position
+      expect(position).to eq(
+        line: 2, column: 2, offset: 6, start_line: 2, start_column: 2, start_offset: 6,
+        end_line: 2, end_column: 3, end_offset: 7
+      )
+      expect(klass.position).to be(position)
+      position[:line] = 99
+      expect(sequence.position[:line]).to eq(2)
+      expect(klass.source_range).to eq(6...11)
+      expect(klass.to_h[:position][:line]).to eq(99)
+    end
+
     it 'merges keyword position with provided position hash' do
       node = Parselly::Node.new(:type_selector, 'div', { line: 5, column: 6 }, offset: 7)
       expect(node.position).to eq({ line: 5, column: 6, offset: 7 })

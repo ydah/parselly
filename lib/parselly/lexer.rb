@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'strscan'
+require_relative 'token_position'
 
 module Parselly
   class Lexer
@@ -124,7 +125,8 @@ module Parselly
 
     attr_reader :line, :column
 
-    def initialize(input, max_tokens: nil)
+    def initialize(input, max_tokens: nil, compact_positions: false)
+      @compact_positions = compact_positions
       unless input.valid_encoding?
         raise_lexer_error('Invalid input encoding', { line: 1, column: 1, offset: 0 })
       end
@@ -246,17 +248,18 @@ module Parselly
     end
 
     def build_token(type, value, line, column, offset)
-      position = {
-        line: line, column: column, offset: offset,
-        start_line: line, start_column: column, start_offset: offset,
-        end_line: @line, end_column: @column, end_offset: original_offset(@scanner.pos)
-      }
+      end_offset = original_offset(@scanner.pos)
+      position = if @compact_positions
+                   TokenPosition.new(line, column, offset, @line, @column, end_offset).freeze
+                 else
+                   TokenPosition.expand(line, column, offset, @line, @column, end_offset)
+                 end
 
       if @max_tokens && @tokens.size >= @max_tokens
         message = "Input exceeds max_tokens #{@max_tokens}"
         raise message unless defined?(Parselly::ParseError)
 
-        range = position.slice(:line, :column, :offset, :end_line, :end_column, :end_offset)
+        range = position.to_h.slice(:line, :column, :offset, :end_line, :end_column, :end_offset)
         raise Parselly::ParseError, { message: message }.merge(range)
       end
 

@@ -403,7 +403,7 @@ def parse(input, tolerant: false, relative: false, max_length: nil, max_tokens: 
     raise Parselly::ParseError, parse_error("Input exceeds max_length #{max_length}", { line: 1, column: 1, offset: 0 })
   end
 
-  @tokens = Parselly::Lexer.new(input, max_tokens: max_tokens).tokenize(tolerant: tolerant)
+  @tokens = Parselly::Lexer.new(input, max_tokens: max_tokens, compact_positions: true).tokenize(tolerant: tolerant)
   preprocess_tokens!
   errors = [] if tolerant
   ast = tolerant ? parse_with_recovery(errors) : parse_from_tokens(@tokens)
@@ -494,6 +494,7 @@ ensure
 end
 
 def parse_error(message, position)
+  position = position.to_h
   {
     message: message,
     line: position[:line],

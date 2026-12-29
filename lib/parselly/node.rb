@@ -1,5 +1,8 @@
 # frozen_string_literal: true
 
+require 'set'
+require_relative 'token_position'
+
 module Parselly
   # Represents a node in the Abstract Syntax Tree (AST) for CSS selectors.
   class Node
@@ -112,7 +115,8 @@ module Parselly
       end
     end
 
-    attr_accessor :type, :value, :raw_value, :position, :namespace, :quote, :modifier, :prefix
+    attr_writer :position
+    attr_accessor :type, :value, :raw_value, :namespace, :quote, :modifier, :prefix
     attr_reader :children, :parent, :source_start_offset, :source_end_offset
 
     def initialize(type, value = nil, position = {}, source_end_offset = nil,
@@ -129,24 +133,36 @@ module Parselly
       @quote = quote
       @modifier = modifier
       @prefix = prefix
-      unless position.nil? || position.is_a?(Hash)
-        raise ArgumentError, 'position must be a Hash'
-      end
 
-      resolved_position = position ? position.dup : {}
-      resolved_position[:line] = line unless line.nil?
-      resolved_position[:column] = column unless column.nil?
-      resolved_position[:offset] = offset unless offset.nil?
-      resolved_position[:start_line] = start_line unless start_line.nil?
-      resolved_position[:start_column] = start_column unless start_column.nil?
-      resolved_position[:start_offset] = start_offset unless start_offset.nil?
-      resolved_position[:end_line] = end_line unless end_line.nil?
-      resolved_position[:end_column] = end_column unless end_column.nil?
-      resolved_position[:end_offset] = end_offset unless end_offset.nil?
-      @position = resolved_position
-      @source_start_offset = source_start_offset || @position[:start_offset] || @position[:offset]
+      if position.is_a?(TokenPosition)
+        @position = position
+        @source_start_offset = source_start_offset || position.offset
+      else
+        unless position.nil? || position.is_a?(Hash)
+          raise ArgumentError, 'position must be a Hash'
+        end
+
+        @position = position ? position.dup : {}
+        @position[:line] = line unless line.nil?
+        @position[:column] = column unless column.nil?
+        @position[:offset] = offset unless offset.nil?
+        @position[:start_line] = start_line unless start_line.nil?
+        @position[:start_column] = start_column unless start_column.nil?
+        @position[:start_offset] = start_offset unless start_offset.nil?
+        @position[:end_line] = end_line unless end_line.nil?
+        @position[:end_column] = end_column unless end_column.nil?
+        @position[:end_offset] = end_offset unless end_offset.nil?
+        @source_start_offset = source_start_offset || @position[:start_offset] || @position[:offset]
+      end
       @source_end_offset = source_end_offset || @position[:end_offset]
       @descendants_cache = nil
+    end
+
+    def position
+      return @position unless @position.is_a?(TokenPosition)
+      return @position.to_h.freeze if frozen?
+
+      @position = @position.to_h
     end
 
     def source_range

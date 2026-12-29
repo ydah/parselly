@@ -1,7 +1,5 @@
 # frozen_string_literal: true
 
-require 'set'
-
 module Parselly
   class ParseResult
     attr_accessor :ast, :errors
