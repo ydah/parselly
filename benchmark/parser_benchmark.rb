@@ -88,3 +88,9 @@ raise 'Incorrect token limit' unless limited.empty? && limited.first_error[:offs
 measure('early token limit', iterations) do
   parser.parse(long_input, max_tokens: 4, tolerant: true)
 end
+
+sequence = parser.parse(selectors.fetch(:classes)).children.first
+measure('remove and reattach', iterations) do
+  sequence.add_child(sequence.children.pop)
+end
+raise 'Incorrect class order after editing' unless sequence.to_selector == selectors.fetch(:classes)

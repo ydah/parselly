@@ -84,6 +84,14 @@ module Parselly
         define_method(operation) do |*args, **options, &block|
           return super(*args, **options, &block) if frozen? || !@owner
 
+          if options.empty?
+            return detach(last) { super() } if operation == :pop && args.empty?
+            return detach(first) { super() } if operation == :shift && args.empty?
+            if operation == :delete_at && args.size == 1 && args.first.is_a?(Integer)
+              return detach(self[args.first]) { super(args.first) }
+            end
+          end
+
           updated = to_a
           result = updated.public_send(operation, *args, **options, &block)
           return enum_for(operation) if args.empty? && result.is_a?(Enumerator)
@@ -98,6 +106,16 @@ module Parselly
       def initialize_copy(other)
         super
         @owner = nil
+      end
+
+      def detach(node)
+        return unless node
+        raise FrozenError, 'cannot detach a frozen child' if node.frozen?
+
+        @owner.__send__(:invalidate_cache)
+        yield
+        node.instance_variable_set(:@parent, nil)
+        node
       end
 
       def validate_child!(node)
@@ -220,7 +238,8 @@ module Parselly
         return @children.delete_at(node_or_index)
       end
 
-      @children.delete(node_or_index)
+      index = @children.index(node_or_index)
+      @children.delete_at(index) if index
     end
 
     def insert_before(reference_child, new_child)

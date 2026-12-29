@@ -830,6 +830,35 @@ RSpec.describe Parselly::Node do
     end
 
     describe 'mutation helpers' do
+      it 'supports single removals without detaching frozen nodes or invalidating unrelated links' do
+        root = parser.parse('.a.b.c')
+        owner = root.children.first
+        first, middle, last = owner.children
+        middle.freeze
+        root.descendants
+        expect { owner.children.delete_at(-2) }.to raise_error(FrozenError)
+        expect(owner.children.delete_at(99)).to be_nil
+        expect(owner.remove_child(first)).to equal(first)
+        expect(owner.children.delete_at(-1)).to equal(last)
+        expect { owner.children.pop }.to raise_error(FrozenError)
+        expect { owner.children.shift }.to raise_error(FrozenError)
+        expect(root.descendants).to eq([owner, middle])
+        expect(middle.parent).to equal(owner)
+        expect([first, last].map(&:parent)).to eq([nil, nil])
+      end
+
+      it 'preserves array semantics for counts, invalid arguments and empty child lists' do
+        owner = parser.parse('.a.b.c').children.first
+        items = owner.children
+        expect { items.delete_at('0') }.to raise_error(TypeError)
+        expect { items.pop(-1) }.to raise_error(ArgumentError)
+        expect(items.shift(2).map(&:parent)).to eq([nil, nil])
+        expect(items.pop(2).map(&:parent)).to eq([nil])
+        expect(items.shift).to be_nil
+        expect(items.pop).to be_nil
+        expect(items.delete_at(0)).to be_nil
+      end
+
       it 'updates parent links and ancestor caches after array edits' do
         ast = parser.parse('.a.b')
         sequence = ast.children.first
