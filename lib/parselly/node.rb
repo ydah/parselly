@@ -139,8 +139,9 @@ module Parselly
 
       def validate_child!(node)
         raise ArgumentError, 'child must be a Parselly::Node' unless node.is_a?(Node)
-        raise ArgumentError, 'duplicate child' if node.parent.equal?(@owner)
+
         parent = node.parent
+        raise ArgumentError, 'duplicate child' if parent.equal?(@owner)
         if node.frozen? || (parent && (parent.__send__(:child_list).frozen? || node.ancestors.any?(&:frozen?)))
           raise FrozenError, 'cannot move a frozen child'
         end
@@ -706,7 +707,8 @@ module Parselly
     end
 
     def invalidate_cache
-      node = self
+      @descendants_cache = nil
+      node = parent
       while node
         node.instance_variable_set(:@descendants_cache, nil)
         node = node.parent
