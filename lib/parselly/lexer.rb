@@ -261,7 +261,11 @@ module Parselly
       end
 
       value.position = position if value.respond_to?(:position=)
-      Token.new(type: type, value: value, position: position)
+      token = Token.new
+      token.type = type
+      token.value = value
+      token.position = position
+      token
     end
 
     def unescape_css(value)
