@@ -848,8 +848,13 @@ end
 def an_plus_b_node(terms)
   parts = terms.flatten(1)
   parts.compact!
+  raw_parts = parts.map(&:raw)
+  # A short hex escape can absorb the next token's first digit.
+  if raw_parts.length > 1 && raw_parts[-2].match?(/\\[0-9a-f]{1,5}\z/i) && raw_parts.last.match?(/\A\d/)
+    raw_parts[-2] += ' '
+  end
   Node.new(:an_plus_b, parts.join, parts.first.position, parts.last.position[:end_offset],
-           raw_value: parts.map(&:raw).join)
+           raw_value: raw_parts.join)
 end
 
 def argument_node(token)

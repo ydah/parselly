@@ -347,10 +347,13 @@ module Parselly
       validate_selector_mode!(mode)
 
       output = +''
+      preserve = mode == :preserve
+      previous = nil
       stack = [self]
       until stack.empty?
         node = stack.pop
         if node.is_a?(String)
+          terminate_hex_escape(output, previous) if preserve && node.start_with?(' ')
           output << node
           next
         end
@@ -376,7 +379,7 @@ module Parselly
           append_attribute(output, node, mode)
         when :pseudo_class, :pseudo_element, :pseudo_function, :pseudo_element_function
           prefix = node.type == :pseudo_element || node.type == :pseudo_element_function ? '::' : ':'
-          prefix = node.prefix if mode == :preserve && node.prefix
+          prefix = node.prefix if preserve && node.prefix
           output << prefix << selector_identifier(node, mode)
           if node.type == :pseudo_function || node.type == :pseudo_element_function
             output << '('
@@ -390,10 +393,10 @@ module Parselly
               push_joined_children(stack, node.children, part ? ' ' : ', ')
             end
           end
-        when :descendant_combinator
+        when :descendant_combinator, :child_combinator, :adjacent_combinator, :sibling_combinator, :column_combinator
+          terminate_hex_escape(output, previous) if preserve
           output << ' '
-        when :child_combinator, :adjacent_combinator, :sibling_combinator, :column_combinator
-          output << ' ' << COMBINATOR_TYPES.fetch(node.type) << ' '
+          output << COMBINATOR_TYPES.fetch(node.type) << ' ' unless node.type == :descendant_combinator
         when :nth_selector_argument
           push_joined_children(stack, node.children, ' of ')
         when :argument
@@ -404,7 +407,7 @@ module Parselly
             output << selector_identifier(node, mode)
           end
         when :integer_argument, :an_plus_b
-          output << (mode == :preserve && node.raw_value ? node.raw_value : node.value).to_s
+          output << (preserve && node.raw_value ? node.raw_value : node.value).to_s
         when :nesting_selector, :wildcard_argument, :value,
              :equal_operator, :includes_operator, :dashmatch_operator,
              :prefixmatch_operator, :suffixmatch_operator, :substringmatch_operator
@@ -412,6 +415,7 @@ module Parselly
         else
           node.children.reverse_each { |child| stack << child }
         end
+        previous = node
       end
       output
     end
@@ -803,9 +807,19 @@ module Parselly
       if operator && attr_value
         output << operator.to_s
         append_string(output, attr_value, mode, '"')
-        output << ' ' << node.modifier.to_s if node.modifier
+        if node.modifier
+          terminate_hex_escape(output, attr_value) if mode == :preserve
+          output << ' ' << node.modifier.to_s
+        end
       end
       output << ']'
+    end
+
+    def terminate_hex_escape(output, node)
+      raw = node&.raw_value.to_s
+      return unless raw.include?('\\') && output.end_with?(raw)
+
+      output << ' ' if /(?<!\\)(?:\\\\)*\\[0-9a-fA-F]{1,6}\z/.match?(raw)
     end
 
     def selector_name_for(node, mode)
