@@ -81,72 +81,16 @@ rule
       { result = Node.new(:type_selector, val[0].value, val[0].position, raw_value: val[0].raw) }
     | STAR
       { result = Node.new(:universal_selector, '*', val[0].position) }
-    | IDENT PIPE IDENT
-      {
-        result = Node.new(
-          :type_selector,
-          val[2].value,
-          val[0].position,
-          val.last.position[:end_offset],
-          raw_value: "#{val[0].raw}|#{val[2].raw}",
-          namespace: val[0].value
-        )
-      }
-    | STAR PIPE IDENT
-      {
-        result = Node.new(
-          :type_selector,
-          val[2].value,
-          val[0].position,
-          val.last.position[:end_offset],
-          raw_value: "*|#{val[2].raw}",
-          namespace: '*'
-        )
-      }
-    | PIPE IDENT
-      {
-        result = Node.new(
-          :type_selector,
-          val[1].value,
-          val[0].position,
-          val.last.position[:end_offset],
-          raw_value: "|#{val[1].raw}",
-          namespace: ''
-        )
-      }
-    | IDENT PIPE STAR
-      {
-        result = Node.new(
-          :universal_selector,
-          '*',
-          val[0].position,
-          val.last.position[:end_offset],
-          raw_value: "#{val[0].raw}|*",
-          namespace: val[0].value
-        )
-      }
-    | STAR PIPE STAR
-      {
-        result = Node.new(
-          :universal_selector,
-          '*',
-          val[0].position,
-          val.last.position[:end_offset],
-          raw_value: '*|*',
-          namespace: '*'
-        )
-      }
-    | PIPE STAR
-      {
-        result = Node.new(
-          :universal_selector,
-          '*',
-          val[0].position,
-          val.last.position[:end_offset],
-          raw_value: '|*',
-          namespace: ''
-        )
-      }
+    | namespace_prefix IDENT
+      { result = qualified_name_node(:type_selector, val[0], val[1]) }
+    | namespace_prefix STAR
+      { result = qualified_name_node(:universal_selector, val[0], val[1]) }
+    ;
+
+  namespace_prefix
+    : IDENT PIPE
+    | STAR PIPE
+    | PIPE
     ;
 
   subclass_selector
@@ -195,42 +139,9 @@ rule
 
   attribute_name
     : IDENT
-      {
-        result = Node.new(:attribute, val[0].value, val[0].position, raw_value: val[0].raw)
-      }
-    | IDENT PIPE IDENT
-      {
-        result = Node.new(
-          :attribute,
-          val[2].value,
-          val[0].position,
-          val.last.position[:end_offset],
-          raw_value: "#{val[0].raw}|#{val[2].raw}",
-          namespace: val[0].value
-        )
-      }
-    | STAR PIPE IDENT
-      {
-        result = Node.new(
-          :attribute,
-          val[2].value,
-          val[0].position,
-          val.last.position[:end_offset],
-          raw_value: "*|#{val[2].raw}",
-          namespace: '*'
-        )
-      }
-    | PIPE IDENT
-      {
-        result = Node.new(
-          :attribute,
-          val[1].value,
-          val[0].position,
-          val.last.position[:end_offset],
-          raw_value: "|#{val[1].raw}",
-          namespace: ''
-        )
-      }
+      { result = Node.new(:attribute, val[0].value, val[0].position, raw_value: val[0].raw) }
+    | namespace_prefix IDENT
+      { result = qualified_name_node(:attribute, val[0], val[1]) }
     ;
 
   attr_matcher
@@ -518,6 +429,19 @@ end
 def descendant_node(left, right)
   Node.new(:descendant_combinator, ' ', right.position, right.source_start_offset,
            source_start_offset: left.source_end_offset)
+end
+
+def qualified_name_node(type, prefix, name)
+  if prefix.respond_to?(:raw)
+    namespace = prefix.value
+    raw_prefix = prefix.raw
+  else
+    namespace = prefix.type == :PIPE ? '' : '*'
+    raw_prefix = namespace
+  end
+  raw_name = name.respond_to?(:raw) ? name.raw : name.value
+  Node.new(type, name.value, prefix.position, name.position[:end_offset],
+           raw_value: "#{raw_prefix}|#{raw_name}", namespace: namespace)
 end
 
 def prefixed_node(type, tokens, name, prefix = nil)
