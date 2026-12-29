@@ -658,7 +658,7 @@ require 'set'
 module Parselly
   class Parser < Racc::Parser
 
-module_eval(<<'...end parser.y/module_eval...', 'parser.y', 384)
+module_eval(<<'...end parser.y/module_eval...', 'parser.y', 380)
 CAN_END_COMPOUND = Set[:IDENT, :STAR, :AMPERSAND, :RPAREN, :RBRACKET, :NUMBER].freeze
 SIGNIFICANT_SPACE_BEFORE = Set[:IDENT, :STAR, :AMPERSAND, :DOT, :HASH, :LBRACKET, :COLON, :PIPE, :LPAREN].freeze
 PSEUDO_CLASS_FUNCTIONS = {
@@ -674,6 +674,9 @@ SIGNIFICANT_SPACE_AFTER = (CAN_END_COMPOUND | [:DOT, :HASH, :COLON, :PIPE] |
                            PSEUDO_CLASS_FUNCTIONS.values | PSEUDO_ELEMENT_FUNCTIONS.values).freeze
 RESERVED_IDENTS = Set['default', 'inherit', 'initial', 'unset', 'revert', 'revert-layer', 'revert-rule'].freeze
 NTH_PSEUDO_NAMES = Set['nth-child', 'nth-last-child', 'nth-of-type', 'nth-last-of-type', 'nth-col', 'nth-last-col'].freeze
+FUNCTION_ONLY_CLASSES = (NTH_PSEUDO_NAMES | %w[is where not has host-context] |
+                         (PSEUDO_CLASS_FUNCTIONS.keys - ['heading'])).freeze
+FUNCTION_ONLY_ELEMENTS = Set.new(PSEUDO_ELEMENT_FUNCTIONS.keys + ['slotted']).freeze
 AN_PLUS_B_REGEX = /\A(?:even|odd|[+-]?(?:\d*n(?:[+-]\d+)?|\d+))\z/i.freeze
 LEGACY_PSEUDO_ELEMENT_NAMES = Set['before', 'after', 'first-line', 'first-letter'].freeze
 ATTRIBUTE_MODIFIERS = Set['i', 's'].freeze
@@ -824,6 +827,20 @@ end
 def prefixed_node(type, tokens, name, prefix = nil)
   Node.new(type, name.value, tokens.first.position, tokens.last.position[:end_offset],
            raw_value: name.raw, prefix: prefix)
+end
+
+def bare_pseudo_node(tokens, prefix)
+  token = tokens.last
+  name = pseudo_name(token.value)
+  functions = prefix == '::' ? FUNCTION_ONLY_ELEMENTS : FUNCTION_ONLY_CLASSES
+  if functions.include?(name)
+    spaced = @tokens[@index - 1].type == :DESCENDANT && @tokens[@index]&.type == :LPAREN
+    raise_syntax_error("Parse error: expected '(' immediately after '#{prefix}#{token.value}'",
+                       spaced ? @current_position : token.position)
+  end
+
+  element = prefix == '::' || LEGACY_PSEUDO_ELEMENT_NAMES.include?(name)
+  prefixed_node(element ? :pseudo_element : :pseudo_class, tokens, token, prefix)
 end
 
 def an_plus_b_node(terms)
@@ -1863,80 +1880,77 @@ module_eval(<<'.,.,', 'parser.y', 192)
   end
 .,.,
 
-module_eval(<<'.,.,', 'parser.y', 238)
+module_eval(<<'.,.,', 'parser.y', 234)
   def _reduce_55(val, _values, result)
     result = val
     result
   end
 .,.,
 
-module_eval(<<'.,.,', 'parser.y', 238)
+module_eval(<<'.,.,', 'parser.y', 234)
   def _reduce_56(val, _values, result)
     result = val[1] ? val[1].unshift(val[0]) : val
     result
   end
 .,.,
 
-module_eval(<<'.,.,', 'parser.y', 238)
+module_eval(<<'.,.,', 'parser.y', 234)
   def _reduce_57(val, _values, result)
     result = val[1] ? val[1].unshift(val[0]) : val
     result
   end
 .,.,
 
-module_eval(<<'.,.,', 'parser.y', 238)
+module_eval(<<'.,.,', 'parser.y', 234)
   def _reduce_58(val, _values, result)
     result = val
     result
   end
 .,.,
 
-module_eval(<<'.,.,', 'parser.y', 238)
+module_eval(<<'.,.,', 'parser.y', 234)
   def _reduce_59(val, _values, result)
     result = val[1] ? val[1].unshift(val[0]) : val
     result
   end
 .,.,
 
-module_eval(<<'.,.,', 'parser.y', 238)
+module_eval(<<'.,.,', 'parser.y', 234)
   def _reduce_60(val, _values, result)
     result = val[1] ? val[1].unshift(val[0]) : val
     result
   end
 .,.,
 
-module_eval(<<'.,.,', 'parser.y', 238)
+module_eval(<<'.,.,', 'parser.y', 234)
   def _reduce_61(val, _values, result)
     result = val
     result
   end
 .,.,
 
-module_eval(<<'.,.,', 'parser.y', 238)
+module_eval(<<'.,.,', 'parser.y', 234)
   def _reduce_62(val, _values, result)
     result = val[1] ? val[1].unshift(val[0]) : val
     result
   end
 .,.,
 
-module_eval(<<'.,.,', 'parser.y', 238)
+module_eval(<<'.,.,', 'parser.y', 234)
   def _reduce_63(val, _values, result)
     result = val[1] ? val[1].unshift(val[0]) : val
     result
   end
 .,.,
 
-module_eval(<<'.,.,', 'parser.y', 198)
+module_eval(<<'.,.,', 'parser.y', 197)
   def _reduce_64(val, _values, result)
-            name = val[1].value
-        node_type = LEGACY_PSEUDO_ELEMENT_NAMES.include?(pseudo_name(name)) ? :pseudo_element : :pseudo_class
-        result = prefixed_node(node_type, val, val[1], ':')
-
+     result = bare_pseudo_node(val, ':')
     result
   end
 .,.,
 
-module_eval(<<'.,.,', 'parser.y', 204)
+module_eval(<<'.,.,', 'parser.y', 200)
   def _reduce_65(val, _values, result)
             fn = prefixed_node(:pseudo_function, val, val[1], ':')
         fn.add_child(val[3])
@@ -1947,7 +1961,7 @@ module_eval(<<'.,.,', 'parser.y', 204)
   end
 .,.,
 
-module_eval(<<'.,.,', 'parser.y', 211)
+module_eval(<<'.,.,', 'parser.y', 207)
   def _reduce_66(val, _values, result)
             result = prefixed_node(:pseudo_function, val, val[1], ':')
         result.add_child(argument_node(val[3]))
@@ -1957,7 +1971,7 @@ module_eval(<<'.,.,', 'parser.y', 211)
   end
 .,.,
 
-module_eval(<<'.,.,', 'parser.y', 217)
+module_eval(<<'.,.,', 'parser.y', 213)
   def _reduce_67(val, _values, result)
             result = prefixed_node(:pseudo_function, val, val[1], ':')
         result.add_child(argument_node(val[3]))
@@ -1966,7 +1980,7 @@ module_eval(<<'.,.,', 'parser.y', 217)
   end
 .,.,
 
-module_eval(<<'.,.,', 'parser.y', 222)
+module_eval(<<'.,.,', 'parser.y', 218)
   def _reduce_68(val, _values, result)
             result = prefixed_node(:pseudo_function, val, val[1], ':')
         result.add_child(val[3])
@@ -1975,7 +1989,7 @@ module_eval(<<'.,.,', 'parser.y', 222)
   end
 .,.,
 
-module_eval(<<'.,.,', 'parser.y', 227)
+module_eval(<<'.,.,', 'parser.y', 223)
   def _reduce_69(val, _values, result)
             result = prefixed_node(:pseudo_function, val, val[1], ':')
         result.add_child(val[3])
@@ -1985,7 +1999,7 @@ module_eval(<<'.,.,', 'parser.y', 227)
   end
 .,.,
 
-module_eval(<<'.,.,', 'parser.y', 233)
+module_eval(<<'.,.,', 'parser.y', 229)
   def _reduce_70(val, _values, result)
             result = prefixed_node(:pseudo_function, val, val[1], ':')
         result.add_child(val[3])
@@ -1995,7 +2009,7 @@ module_eval(<<'.,.,', 'parser.y', 233)
   end
 .,.,
 
-module_eval(<<'.,.,', 'parser.y', 242)
+module_eval(<<'.,.,', 'parser.y', 238)
   def _reduce_71(val, _values, result)
             first = val[0].first
         number = val[0].last
@@ -2013,35 +2027,35 @@ module_eval(<<'.,.,', 'parser.y', 242)
 
 # reduce 73 omitted
 
-module_eval(<<'.,.,', 'parser.y', 284)
+module_eval(<<'.,.,', 'parser.y', 280)
   def _reduce_74(val, _values, result)
     result = val
     result
   end
 .,.,
 
-module_eval(<<'.,.,', 'parser.y', 284)
+module_eval(<<'.,.,', 'parser.y', 280)
   def _reduce_75(val, _values, result)
     result = val[1] ? val[1].unshift(val[0]) : val
     result
   end
 .,.,
 
-module_eval(<<'.,.,', 'parser.y', 284)
+module_eval(<<'.,.,', 'parser.y', 280)
   def _reduce_76(val, _values, result)
     result = val[1] ? val[1].unshift(val[0]) : val
     result
   end
 .,.,
 
-module_eval(<<'.,.,', 'parser.y', 259)
+module_eval(<<'.,.,', 'parser.y', 255)
   def _reduce_77(val, _values, result)
-     result = prefixed_node(:pseudo_element, val, val[2], '::')
+     result = bare_pseudo_node(val, '::')
     result
   end
 .,.,
 
-module_eval(<<'.,.,', 'parser.y', 262)
+module_eval(<<'.,.,', 'parser.y', 258)
   def _reduce_78(val, _values, result)
             fn = prefixed_node(:pseudo_element_function, val, val[2], '::')
         fn.add_child(val[4])
@@ -2052,7 +2066,7 @@ module_eval(<<'.,.,', 'parser.y', 262)
   end
 .,.,
 
-module_eval(<<'.,.,', 'parser.y', 269)
+module_eval(<<'.,.,', 'parser.y', 265)
   def _reduce_79(val, _values, result)
             result = prefixed_node(:pseudo_element_function, val, val[2], '::')
         result.add_child(argument_node(val[4]))
@@ -2062,7 +2076,7 @@ module_eval(<<'.,.,', 'parser.y', 269)
   end
 .,.,
 
-module_eval(<<'.,.,', 'parser.y', 275)
+module_eval(<<'.,.,', 'parser.y', 271)
   def _reduce_80(val, _values, result)
             result = prefixed_node(:pseudo_element_function, val, val[2], '::')
         result.add_child(val[4])
@@ -2071,7 +2085,7 @@ module_eval(<<'.,.,', 'parser.y', 275)
   end
 .,.,
 
-module_eval(<<'.,.,', 'parser.y', 280)
+module_eval(<<'.,.,', 'parser.y', 276)
   def _reduce_81(val, _values, result)
             result = prefixed_node(:pseudo_element_function, val, val[2], '::')
         val[4].each { |arg| result.add_child(arg) }
@@ -2080,7 +2094,7 @@ module_eval(<<'.,.,', 'parser.y', 280)
   end
 .,.,
 
-module_eval(<<'.,.,', 'parser.y', 287)
+module_eval(<<'.,.,', 'parser.y', 283)
   def _reduce_82(val, _values, result)
      result = argument_node(custom_ident(val[0]))
     result
@@ -2089,49 +2103,49 @@ module_eval(<<'.,.,', 'parser.y', 287)
 
 # reduce 83 omitted
 
-module_eval(<<'.,.,', 'parser.y', 293)
+module_eval(<<'.,.,', 'parser.y', 289)
   def _reduce_84(val, _values, result)
      result = Node.new(:wildcard_argument, '*', val[0].position)
     result
   end
 .,.,
 
-module_eval(<<'.,.,', 'parser.y', 298)
+module_eval(<<'.,.,', 'parser.y', 294)
   def _reduce_85(val, _values, result)
      result = argument_node(custom_ident(val[0], transition_type: true))
     result
   end
 .,.,
 
-module_eval(<<'.,.,', 'parser.y', 306)
+module_eval(<<'.,.,', 'parser.y', 302)
   def _reduce_86(val, _values, result)
     result = val[1] ? val[1].unshift(val[0]) : val
     result
   end
 .,.,
 
-module_eval(<<'.,.,', 'parser.y', 306)
+module_eval(<<'.,.,', 'parser.y', 302)
   def _reduce_87(val, _values, result)
     result = val[1] ? val[1].unshift(val[0]) : val
     result
   end
 .,.,
 
-module_eval(<<'.,.,', 'parser.y', 306)
+module_eval(<<'.,.,', 'parser.y', 302)
   def _reduce_88(val, _values, result)
     result = val[1] ? val[1].unshift(val[0]) : val
     result
   end
 .,.,
 
-module_eval(<<'.,.,', 'parser.y', 306)
+module_eval(<<'.,.,', 'parser.y', 302)
   def _reduce_89(val, _values, result)
     result = val[1] ? val[1].unshift(val[0]) : val
     result
   end
 .,.,
 
-module_eval(<<'.,.,', 'parser.y', 303)
+module_eval(<<'.,.,', 'parser.y', 299)
   def _reduce_90(val, _values, result)
      result = val[1].unshift(val[0])
     result
@@ -2140,42 +2154,42 @@ module_eval(<<'.,.,', 'parser.y', 303)
 
 # reduce 91 omitted
 
-module_eval(<<'.,.,', 'parser.y', 309)
+module_eval(<<'.,.,', 'parser.y', 305)
   def _reduce_92(val, _values, result)
      result = prefixed_node(:argument, val, custom_ident(val[1]), '.')
     result
   end
 .,.,
 
-module_eval(<<'.,.,', 'parser.y', 314)
+module_eval(<<'.,.,', 'parser.y', 310)
   def _reduce_93(val, _values, result)
      result = val[0]
     result
   end
 .,.,
 
-module_eval(<<'.,.,', 'parser.y', 316)
+module_eval(<<'.,.,', 'parser.y', 312)
   def _reduce_94(val, _values, result)
      result = argument_node(val[0])
     result
   end
 .,.,
 
-module_eval(<<'.,.,', 'parser.y', 318)
+module_eval(<<'.,.,', 'parser.y', 314)
   def _reduce_95(val, _values, result)
      result = val[0]
     result
   end
 .,.,
 
-module_eval(<<'.,.,', 'parser.y', 320)
+module_eval(<<'.,.,', 'parser.y', 316)
   def _reduce_96(val, _values, result)
      result = selector_list_node(val[0])
     result
   end
 .,.,
 
-module_eval(<<'.,.,', 'parser.y', 326)
+module_eval(<<'.,.,', 'parser.y', 322)
   def _reduce_97(val, _values, result)
             result = Node.new(:nth_selector_argument, nil, val[0], val[2].last.source_end_offset)
         result.add_child(val[0])
@@ -2189,91 +2203,91 @@ module_eval(<<'.,.,', 'parser.y', 326)
 
 # reduce 99 omitted
 
-module_eval(<<'.,.,', 'parser.y', 334)
+module_eval(<<'.,.,', 'parser.y', 330)
   def _reduce_100(val, _values, result)
      result = an_plus_b_node(val[0])
     result
   end
 .,.,
 
-module_eval(<<'.,.,', 'parser.y', 336)
+module_eval(<<'.,.,', 'parser.y', 332)
   def _reduce_101(val, _values, result)
      result = an_plus_b_node(val)
     result
   end
 .,.,
 
-module_eval(<<'.,.,', 'parser.y', 338)
+module_eval(<<'.,.,', 'parser.y', 334)
   def _reduce_102(val, _values, result)
      result = an_plus_b_node(val)
     result
   end
 .,.,
 
-module_eval(<<'.,.,', 'parser.y', 340)
+module_eval(<<'.,.,', 'parser.y', 336)
   def _reduce_103(val, _values, result)
      result = an_plus_b_node(val)
     result
   end
 .,.,
 
-module_eval(<<'.,.,', 'parser.y', 342)
+module_eval(<<'.,.,', 'parser.y', 338)
   def _reduce_104(val, _values, result)
      result = an_plus_b_node(val)
     result
   end
 .,.,
 
-module_eval(<<'.,.,', 'parser.y', 347)
+module_eval(<<'.,.,', 'parser.y', 343)
   def _reduce_105(val, _values, result)
      result = val
     result
   end
 .,.,
 
-module_eval(<<'.,.,', 'parser.y', 349)
+module_eval(<<'.,.,', 'parser.y', 345)
   def _reduce_106(val, _values, result)
      result = val
     result
   end
 .,.,
 
-module_eval(<<'.,.,', 'parser.y', 354)
+module_eval(<<'.,.,', 'parser.y', 350)
   def _reduce_107(val, _values, result)
      result = val
     result
   end
 .,.,
 
-module_eval(<<'.,.,', 'parser.y', 356)
+module_eval(<<'.,.,', 'parser.y', 352)
   def _reduce_108(val, _values, result)
      result = val
     result
   end
 .,.,
 
-module_eval(<<'.,.,', 'parser.y', 361)
+module_eval(<<'.,.,', 'parser.y', 357)
   def _reduce_109(val, _values, result)
      result = [val[0]]
     result
   end
 .,.,
 
-module_eval(<<'.,.,', 'parser.y', 363)
+module_eval(<<'.,.,', 'parser.y', 359)
   def _reduce_110(val, _values, result)
      result = val[0] << val[2]
     result
   end
 .,.,
 
-module_eval(<<'.,.,', 'parser.y', 368)
+module_eval(<<'.,.,', 'parser.y', 364)
   def _reduce_111(val, _values, result)
      result = val[0]
     result
   end
 .,.,
 
-module_eval(<<'.,.,', 'parser.y', 371)
+module_eval(<<'.,.,', 'parser.y', 367)
   def _reduce_112(val, _values, result)
             result = Node.new(:selector, nil, val[0], val[1].source_end_offset)
         result.add_child(val[0])

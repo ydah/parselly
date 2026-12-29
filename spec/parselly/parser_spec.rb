@@ -443,6 +443,25 @@ RSpec.describe Parselly::Parser do
       expect { parser.parse(':not(> .item)') }.to raise_error(Parselly::SyntaxError)
     end
 
+    it 'requires parentheses only for known function-only pseudo names' do
+      names = %w[:is :where :not :HAS :host-context :nth-of-type :nth-last-child :nth-col
+                 :lang :dir :state :active-view-transition-type ::slotted ::part ::highlight ::view-transition-new]
+      names.each do |name|
+        expect { parser.parse("a#{name}") }.to raise_error(Parselly::SyntaxError, /expected '\('/), name
+      end
+
+      valid = ':host, :heading, :future, ::before, ::view-transition, ::state, :highlight'
+      expect(parser.parse(valid).to_selector).to eq(valid)
+      expect(parser.parse('.item:has', tolerant: true).ast.to_selector).to eq('.item')
+    end
+
+    it 'points at the decoded function name and keeps other list entries' do
+      source = "木:h\\61 s b, :heading(1), ::SLOTTED, .ok"
+      result = parser.parse(source, tolerant: true)
+      expect(result.ast.to_selector).to eq(':heading(1), .ok')
+      expect(result.errors.map { |e| source.byteslice(e[:offset]...e[:end_offset]) }).to eq(['h\61 s', 'SLOTTED'])
+    end
+
     it 'points to the disallowed selector inside a list function' do
       source = 'a:is(.ok, > b), 例:has(:not(:HAS(.x))), .ok, :has(> b::before)'
       result = parser.parse(source, tolerant: true)

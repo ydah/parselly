@@ -195,11 +195,7 @@ rule
 
   pseudo_class_selector
     : COLON IDENT
-      {
-        name = val[1].value
-        node_type = LEGACY_PSEUDO_ELEMENT_NAMES.include?(pseudo_name(name)) ? :pseudo_element : :pseudo_class
-        result = prefixed_node(node_type, val, val[1], ':')
-      }
+      { result = bare_pseudo_node(val, ':') }
     | COLON IDENT LPAREN any_value RPAREN
       {
         fn = prefixed_node(:pseudo_function, val, val[1], ':')
@@ -257,7 +253,7 @@ rule
 
   pseudo_element_selector
     : COLON COLON IDENT
-      { result = prefixed_node(:pseudo_element, val, val[2], '::') }
+      { result = bare_pseudo_node(val, '::') }
     | COLON COLON IDENT LPAREN any_value RPAREN
       {
         fn = prefixed_node(:pseudo_element_function, val, val[2], '::')
@@ -396,6 +392,9 @@ SIGNIFICANT_SPACE_AFTER = (CAN_END_COMPOUND | [:DOT, :HASH, :COLON, :PIPE] |
                            PSEUDO_CLASS_FUNCTIONS.values | PSEUDO_ELEMENT_FUNCTIONS.values).freeze
 RESERVED_IDENTS = Set['default', 'inherit', 'initial', 'unset', 'revert', 'revert-layer', 'revert-rule'].freeze
 NTH_PSEUDO_NAMES = Set['nth-child', 'nth-last-child', 'nth-of-type', 'nth-last-of-type', 'nth-col', 'nth-last-col'].freeze
+FUNCTION_ONLY_CLASSES = (NTH_PSEUDO_NAMES | %w[is where not has host-context] |
+                         (PSEUDO_CLASS_FUNCTIONS.keys - ['heading'])).freeze
+FUNCTION_ONLY_ELEMENTS = Set.new(PSEUDO_ELEMENT_FUNCTIONS.keys + ['slotted']).freeze
 AN_PLUS_B_REGEX = /\A(?:even|odd|[+-]?(?:\d*n(?:[+-]\d+)?|\d+))\z/i.freeze
 LEGACY_PSEUDO_ELEMENT_NAMES = Set['before', 'after', 'first-line', 'first-letter'].freeze
 ATTRIBUTE_MODIFIERS = Set['i', 's'].freeze
@@ -546,6 +545,20 @@ end
 def prefixed_node(type, tokens, name, prefix = nil)
   Node.new(type, name.value, tokens.first.position, tokens.last.position[:end_offset],
            raw_value: name.raw, prefix: prefix)
+end
+
+def bare_pseudo_node(tokens, prefix)
+  token = tokens.last
+  name = pseudo_name(token.value)
+  functions = prefix == '::' ? FUNCTION_ONLY_ELEMENTS : FUNCTION_ONLY_CLASSES
+  if functions.include?(name)
+    spaced = @tokens[@index - 1].type == :DESCENDANT && @tokens[@index]&.type == :LPAREN
+    raise_syntax_error("Parse error: expected '(' immediately after '#{prefix}#{token.value}'",
+                       spaced ? @current_position : token.position)
+  end
+
+  element = prefix == '::' || LEGACY_PSEUDO_ELEMENT_NAMES.include?(name)
+  prefixed_node(element ? :pseudo_element : :pseudo_class, tokens, token, prefix)
 end
 
 def an_plus_b_node(terms)
