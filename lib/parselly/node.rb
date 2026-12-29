@@ -25,10 +25,6 @@ module Parselly
       column_combinator: '||'
     }.freeze
 
-    SPECIFICITY_ZERO_PSEUDO_FUNCTIONS = Set['where'].freeze
-    SPECIFICITY_MAX_ARGUMENT_PSEUDO_FUNCTIONS = Set['is', 'not', 'has'].freeze
-    NTH_PSEUDO_FUNCTIONS = Set['nth-child', 'nth-last-child', 'nth-of-type', 'nth-last-of-type', 'nth-col', 'nth-last-col'].freeze
-
     class ChildList < Array
       def initialize(owner)
         @owner = owner
@@ -387,22 +383,50 @@ module Parselly
     end
 
     def specificity
-      case type
-      when :selector_list
-        specificities.max || [0, 0, 0]
-      when :selector, :simple_selector_sequence
-        children.reduce([0, 0, 0]) { |sum, child| add_specificity(sum, child.specificity) }
-      when :id_selector
-        [1, 0, 0]
-      when :class_selector, :attribute_selector, :pseudo_class
-        [0, 1, 0]
-      when :type_selector, :pseudo_element, :pseudo_element_function
-        [0, 0, 1]
-      when :pseudo_function
-        pseudo_function_specificity
-      else
-        [0, 0, 0]
+      score = [0, 0, 0]
+      stack = [self]
+      until stack.empty?
+        node = stack.pop
+        if node.is_a?(SelectorScores)
+          score = node.advance(score, stack)
+          next
+        end
+
+        case node.type
+        when :selector_list
+          if node.children.size > 1
+            list = SelectorScores.new(score, node.children.to_a, [0, 0, 0])
+            stack << list << list.remaining.pop
+            score = [0, 0, 0]
+          else
+            stack.concat(node.children)
+          end
+        when :selector, :simple_selector_sequence, :nth_selector_argument
+          stack.concat(node.children)
+        when :id_selector
+          score[0] += 1
+        when :class_selector, :attribute_selector, :pseudo_class
+          score[1] += 1
+        when :type_selector, :pseudo_element
+          score[2] += 1
+        when :pseudo_element_function
+          score[2] += 1
+          stack.concat(node.children) if node.value.to_s.casecmp?('slotted')
+        when :pseudo_function
+          case node.value.to_s.downcase
+          when 'where'
+            next
+          when 'is', 'not', 'has'
+            stack.concat(node.children)
+          when 'host', 'host-context', 'nth-child', 'nth-last-child'
+            score[1] += 1
+            stack.concat(node.children)
+          else
+            score[1] += 1
+          end
+        end
       end
+      score
     end
 
     def to_h
@@ -660,26 +684,20 @@ module Parselly
       raise ArgumentError, "unknown selector serialization mode: #{mode.inspect}"
     end
 
-    def pseudo_function_specificity
-      name = value.to_s.downcase
-      return [0, 0, 0] if SPECIFICITY_ZERO_PSEUDO_FUNCTIONS.include?(name)
-
-      if SPECIFICITY_MAX_ARGUMENT_PSEUDO_FUNCTIONS.include?(name)
-        child = children.first
-        return child ? child.specificity : [0, 0, 0]
+    SelectorScores = Struct.new(:parent_score, :remaining, :best) do
+      def advance(score, stack)
+        self.best = score if (score <=> best).positive?
+        if remaining.empty?
+          parent_score[0] += best[0]
+          parent_score[1] += best[1]
+          parent_score[2] += best[2]
+          parent_score
+        else
+          stack << self << remaining.pop
+          [0, 0, 0]
+        end
       end
-
-      if NTH_PSEUDO_FUNCTIONS.include?(name)
-        nth_argument = children.first
-        selector_specificity = nth_argument&.type == :nth_selector_argument ? nth_argument.children[1].specificity : [0, 0, 0]
-        return add_specificity([0, 1, 0], selector_specificity)
-      end
-
-      [0, 1, 0]
     end
-
-    def add_specificity(left, right)
-      [left[0] + right[0], left[1] + right[1], left[2] + right[2]]
-    end
+    private_constant :SelectorScores
   end
 end

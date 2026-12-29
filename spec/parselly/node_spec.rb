@@ -241,6 +241,24 @@ RSpec.describe Parselly::Node do
       expect(parser.parse(':is(.foo, #bar)').specificity).to eq([1, 0, 0])
     end
 
+    it 'includes selector arguments of shadow host and slotted selectors' do
+      ast = parser.parse(':host(#app), :host-context(.dark), slot::slotted(a.link), ::part(icon)')
+      expect(ast.specificities).to eq([[1, 1, 0], [0, 2, 0], [0, 1, 3], [0, 0, 1]])
+      expect(parser.parse(':where(:host(#id))::SLOTTED(:is(.a, #b))').specificity).to eq([1, 0, 1])
+    end
+
+    it 'calculates specificity on deep selectors and nested pseudo-classes' do
+      expect(parser.parse('a > ' * 3_000 + 'b.x').specificity).to eq([0, 1, 3_001])
+      nested = ':not(.a, ' * 1_000 + ':nth-child(2n of .a, #id)' + ')' * 1_000
+      expect(parser.parse(nested).specificity).to eq([1, 1, 0])
+    end
+
+    it 'adds only the maximum from each list to the enclosing selector' do
+      ast = parser.parse('li:is(a.x, #id):not(.a.b, span):where(#other), #x.y')
+      expect(ast.specificities).to eq([[1, 2, 1], [1, 1, 0]])
+      expect(ast.specificity).to eq([1, 2, 1])
+    end
+
     it 'returns one specificity per selector in source order, including duplicates' do
       ast = parser.parse('a, :is(.card, #main), a, .card')
 
