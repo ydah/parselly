@@ -360,6 +360,44 @@ RSpec.describe Parselly::Node do
     end
   end
 
+  describe 'nested selector specificity' do
+    it 'counts each explicit nesting selector and preserves it when serializing' do
+      sequence = parser.parse('&&.active', nesting: true)
+      expect(sequence.to_selector).to eq('&&.active')
+      expect(sequence.to_selector(mode: :preserve)).to eq('&&.active')
+      expect(sequence.compound_selector?).to be(true)
+      expect(sequence.specificity).to eq([0, 1, 0])
+      expect(sequence.specificity(parent_specificity: [1, 2, 3])).to eq([2, 5, 6])
+    end
+
+    it 'finds explicit parents inside selector arguments and discounts those in :where()' do
+      source = ':where(&), &:is(&, .low), > &, :nth-child(2n of &.x), :has(> .x), :is([x="&"], .\&)'
+      ast = parser.parse(source, nesting: true)
+      expect(ast.to_selector).to eq(source)
+      expect(ast.specificities(parent_specificity: [1, 0, 1])).to eq([
+        [0, 0, 0], [2, 0, 2], [2, 0, 2], [1, 2, 1], [1, 1, 1], [1, 1, 1]
+      ])
+    end
+
+    it 'counts the implied parent once per relative selector, including inside multi-level rules' do
+      parent = parser.parse('article, #main.card').specificity.freeze
+      rules = parser.parse('> img, .title, :is(a, #link)', relative: true, freeze: true)
+      expect(rules.specificities(parent_specificity: parent)).to eq([[1, 1, 1], [1, 2, 0], [2, 1, 0]])
+      score = rules.specificity(parent_specificity: parent)
+      expect(score).to eq([2, 1, 0])
+      expect(parser.parse('.item').specificity(parent_specificity: score)).to eq([2, 2, 0])
+      expect(rules.specificity).to eq([1, 0, 0])
+    end
+
+    it 'rejects malformed parent scores' do
+      ast = parser.parse('li')
+      [[], [0, 1], [1, -1, 0], [0, 1.2, 0], false, 'bad'].each do |score|
+        expect { ast.specificity(parent_specificity: score) }.to raise_error(ArgumentError, /parent_specificity/)
+        expect { ast.specificities(parent_specificity: score) }.to raise_error(ArgumentError, /parent_specificity/)
+      end
+    end
+  end
+
   describe '#each' do
     it 'prints positions and initial indentation in tree order' do
       ast = parser.parse('a.x')

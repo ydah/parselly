@@ -30,6 +30,26 @@ RSpec.describe Parselly do
       expect { parser.parse(':nth-child(2n of > a)', relative: true) }.to raise_error(Parselly::SyntaxError)
     end
 
+    it 'allows explicit and implicit nesting without adding implied nodes' do
+      source = '&:hover, > img, .theme &, a&, &&'
+      ast = described_class.parse(source, nesting: true)
+      expect(ast.children.map { |child| source.byteslice(child.source_range) })
+        .to eq(['&:hover', '> img', '.theme &', 'a&', '&&'])
+      expect(ast.find_all(:nesting_selector).map(&:value)).to eq(['&'] * 5)
+      expect(ast.combinators.map { |node| node[:type] }).to eq([:child_combinator, :descendant_combinator])
+      expect(ast.type_names).to eq(%w[img a])
+    end
+
+    it 'keeps nesting opt-in and counts only source tokens and EOF' do
+      parser = Parselly::Parser.new
+      ast = parser.parse('&', nesting: true, max_tokens: 2, max_depth: 3)
+      expect(ast.find_all(:nesting_selector).first.source_range).to eq(0...1)
+      expect { parser.parse('&', nesting: true, max_tokens: 1) }.to raise_error(Parselly::ParseError, /max_tokens/)
+      expect { parser.parse('&') }.to raise_error(Parselly::LexError)
+      expect { parser.parse('&', relative: true) }.to raise_error(Parselly::LexError)
+      expect { parser.parse('> img') }.to raise_error(Parselly::SyntaxError)
+    end
+
     it 'uses original positions and limits for relative selectors' do
       ast = described_class.parse("\r\n>あ", relative: true, max_tokens: 3, max_length: 4, max_depth: 4)
 

@@ -38,6 +38,14 @@ RSpec.describe Parselly::Lexer do
     end
 
     context 'with operators' do
+      it 'tokenizes unescaped ampersands only in nesting mode' do
+        source = '木&.\&[x="&"]'
+        tokens = described_class.new(source, nesting: true).tokenize
+        expect(tokens[1]).to eq([:AMPERSAND, '&', { line: 1, column: 2, offset: 3, end_offset: 4 }])
+        expect(tokens.map(&:type).count(:AMPERSAND)).to eq(1)
+        expect(described_class.new(source).tokenize(tolerant: true)[1].type).to eq(:INVALID)
+      end
+
       it 'preserves the spelling of two-character operators' do
         operators = %w[~= |= ^= $= *= ||]
         tokens = described_class.new(operators.join(' ')).tokenize

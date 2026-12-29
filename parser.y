@@ -2,7 +2,7 @@ class Parselly::Parser
   expect 0
   error_on_expect_mismatch
   token IDENT STRING BAD_STRING NUMBER OF LANG IDENT_FUNCTION PART MODIFIER
-        HASH DOT STAR
+        HASH DOT STAR AMPERSAND
         LBRACKET RBRACKET
         LPAREN RPAREN
         COLON COMMA
@@ -104,6 +104,8 @@ rule
       { result = val[0] }
     | pseudo_element_selector
       { result = val[0] }
+    | AMPERSAND
+      { result = Node.new(:nesting_selector, '&', val[0].position) }
     ;
 
   id_selector
@@ -294,16 +296,17 @@ end
 require 'set'
 
 ---- inner
-CAN_END_COMPOUND = Set[:IDENT, :STAR, :RPAREN, :RBRACKET, :NUMBER].freeze
-SIGNIFICANT_SPACE_BEFORE = Set[:IDENT, :STAR, :DOT, :HASH, :LBRACKET, :COLON, :PIPE, :LPAREN].freeze
+CAN_END_COMPOUND = Set[:IDENT, :STAR, :AMPERSAND, :RPAREN, :RBRACKET, :NUMBER].freeze
+SIGNIFICANT_SPACE_BEFORE = Set[:IDENT, :STAR, :AMPERSAND, :DOT, :HASH, :LBRACKET, :COLON, :PIPE, :LPAREN].freeze
 SIGNIFICANT_SPACE_AFTER = (CAN_END_COMPOUND | [:DOT, :HASH, :COLON, :PIPE, :LANG, :IDENT_FUNCTION, :PART]).freeze
 NTH_PSEUDO_NAMES = Set['nth-child', 'nth-last-child', 'nth-of-type', 'nth-last-of-type', 'nth-col', 'nth-last-col'].freeze
 AN_PLUS_B_REGEX = /\A(?:even|odd|[+-]?(?:\d*n(?:[+-]\d+)?|\d+))\z/i.freeze
 LEGACY_PSEUDO_ELEMENT_NAMES = Set['before', 'after', 'first-line', 'first-letter'].freeze
 ATTRIBUTE_MODIFIERS = Set['i', 's'].freeze
 
-def parse(input, tolerant: false, relative: false, max_length: nil, max_tokens: nil, max_depth: nil, freeze: false)
-  @relative = relative
+def parse(input, tolerant: false, relative: false, nesting: false,
+          max_length: nil, max_tokens: nil, max_depth: nil, freeze: false)
+  @relative = relative || nesting
   @max_depth = max_depth
 
   unless input.is_a?(String)
@@ -314,7 +317,8 @@ def parse(input, tolerant: false, relative: false, max_length: nil, max_tokens: 
     raise Parselly::ParseError, parse_error("Input exceeds max_length #{max_length}", { line: 1, column: 1, offset: 0 })
   end
 
-  @tokens = Parselly::Lexer.new(input, max_tokens: max_tokens, compact_positions: true).tokenize(tolerant: tolerant)
+  lexer = Parselly::Lexer.new(input, max_tokens: max_tokens, compact_positions: true, nesting: nesting)
+  @tokens = lexer.tokenize(tolerant: tolerant)
   preprocess_tokens!
   errors = [] if tolerant
   ast = tolerant ? parse_with_recovery(errors) : parse_from_tokens(@tokens)

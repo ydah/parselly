@@ -11,6 +11,7 @@ module Parselly
     SIMPLE_SELECTOR_TYPES = Set[
       :type_selector,
       :universal_selector,
+      :nesting_selector,
       :id_selector,
       :class_selector,
       :attribute_selector,
@@ -355,7 +356,7 @@ module Parselly
           else
             output << selector_identifier(node, mode)
           end
-        when :an_plus_b, :value,
+        when :nesting_selector, :an_plus_b, :value,
              :equal_operator, :includes_operator, :dashmatch_operator,
              :prefixmatch_operator, :suffixmatch_operator, :substringmatch_operator
           output << node.value.to_s
@@ -467,13 +468,29 @@ module Parselly
       end
     end
 
-    def specificities
-      selector_list? ? children.map(&:specificity) : [specificity]
+    def specificities(parent_specificity: nil)
+      if parent_specificity.nil?
+        return selector_list? ? children.map(&:specificity) : [specificity]
+      end
+
+      unless parent_specificity.is_a?(Array) && parent_specificity.size == 3 &&
+             parent_specificity.all? { |count| count.is_a?(Integer) && count >= 0 }
+        raise ArgumentError, 'parent_specificity must be an array of three non-negative integers'
+      end
+
+      selectors = selector_list? ? children : [self]
+      selectors.map { |selector| selector_specificity(selector, parent_specificity) }
     end
 
-    def specificity
-      score = [0, 0, 0]
-      stack = [self]
+    def specificity(parent_specificity: nil)
+      return selector_specificity(self, nil) if parent_specificity.nil?
+
+      specificities(parent_specificity: parent_specificity).max || [0, 0, 0]
+    end
+
+    private def selector_specificity(selector, parent_score)
+      score = parent_score && implicit_parent?(selector) ? parent_score.dup : [0, 0, 0]
+      stack = [selector]
       until stack.empty?
         node = stack.pop
         if node.is_a?(SelectorScores)
@@ -492,6 +509,10 @@ module Parselly
           end
         when :selector, :simple_selector_sequence, :nth_selector_argument
           stack.concat(node.children)
+        when :nesting_selector
+          next unless parent_score
+
+          3.times { |index| score[index] += parent_score[index] }
         when :id_selector
           score[0] += 1
         when :class_selector, :attribute_selector, :pseudo_class
@@ -586,6 +607,12 @@ module Parselly
       @position = other.position.dup
       @children = ChildList.new(self)
       other.children.each { |child| add_child(child.dup_tree) }
+    end
+
+    def implicit_parent?(selector)
+      return true if selector.type == :selector && COMBINATOR_TYPES.key?(selector.children.first&.type)
+
+      selector.none? { |node| node.type == :nesting_selector }
     end
 
     def push_joined_children(stack, children, separator = ', ')

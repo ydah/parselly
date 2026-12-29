@@ -35,7 +35,7 @@ Requires Ruby 2.7 or newer.
 
 ## Usage
 
-These examples follow `main`. Some features, including `relative: true` and `source_range`, are unreleased.
+These examples follow `main`. Some features, including `relative: true`, `nesting: true` and `source_range`, are unreleased.
 
 ```ruby
 require 'parselly'
@@ -78,6 +78,25 @@ list.to_selector
 list.specificities
 #=> [[0, 0, 1], [0, 3, 0]]
 ```
+
+### Nested selectors
+
+Use `nesting: true` for a [nested style rule's selector list](https://www.w3.org/TR/css-nesting-1/). It accepts `&` and leading combinators. Pass the parent rule's highest score to include explicit and implied parent references in the specificity calculation. Each reference contributes zero when you omit `parent_specificity`.
+
+```ruby
+parent = Parselly.parse('article, #main')
+rules = Parselly.parse('&:hover, > img, :where(&) .title', nesting: true)
+rules.specificities(parent_specificity: parent.specificity)
+#=> [[1, 1, 0], [1, 0, 1], [0, 1, 0]]
+
+rules.specificity(parent_specificity: parent.specificity)
+#=> [1, 1, 0]
+
+rules.find_all(:nesting_selector).size
+#=> 2
+```
+
+Only explicit `&` tokens appear in the tree. The parser takes a selector string without the surrounding style rule or declarations.
 
 ### Finding nodes in the source
 

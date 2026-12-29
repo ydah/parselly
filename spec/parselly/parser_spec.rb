@@ -53,6 +53,34 @@ RSpec.describe Parselly::Parser do
     end
   end
 
+  describe 'nesting selectors' do
+    it 'distinguishes adjacent, descendant and escaped ampersands' do
+      input = "&.x &\r\n.\\&"
+      ast = parser.parse(input, nesting: true)
+      expect(ast.find_all(:nesting_selector).map(&:source_range)).to eq([0...1, 4...5])
+      expect(ast.find_all(:descendant_combinator).map { |node| input.byteslice(node.source_range) })
+        .to eq([' ', "\r\n"])
+      expect(ast.classes).to eq(['x', '&'])
+    end
+
+    it 'allows nesting inside selector arguments and preserves each function grammar' do
+      source = ':is(&, a):has(> &):nth-child(2n of &.active)'
+      expect(parser.parse(source, nesting: true).find_all(:nesting_selector).size).to eq(3)
+      ['&div', '&-suffix', '&*', '.&', '#&', '[x=&]', ':lang(&)', ':is(> &)', ':nth-child(&)'].each do |input|
+        expect { parser.parse(input, nesting: true) }.to raise_error(Parselly::SyntaxError), input
+      end
+    end
+
+    it 'keeps valid nested entries and complete prefixes during recovery' do
+      source = '&:hover, &div, + &'
+      result = parser.parse(source, nesting: true, tolerant: true, freeze: true)
+      expect(result.errors.map { |error| error[:offset] }).to eq([source.index('div')])
+      expect(result.ast.children.map { |child| source.byteslice(child.source_range) }).to eq(['&:hover', '+ &'])
+      expect(result.ast).to be_frozen
+      expect(parser.parse('& >', nesting: true, tolerant: true).ast.source_range).to eq(0...1)
+    end
+  end
+
   describe 'source positions' do
     it 'stores start positions for reduced nodes' do
       ast = parser.parse('input[type="text"]')

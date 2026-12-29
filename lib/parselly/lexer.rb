@@ -125,7 +125,8 @@ module Parselly
 
     attr_reader :line, :column
 
-    def initialize(input, max_tokens: nil, compact_positions: false)
+    def initialize(input, max_tokens: nil, compact_positions: false, nesting: false)
+      @nesting = nesting
       @compact_positions = compact_positions
       unless input.valid_encoding?
         raise_lexer_error('Invalid input encoding', { line: 1, column: 1, offset: 0 })
@@ -178,6 +179,9 @@ module Parselly
       elsif (value = @scanner.scan(NUMBER_REGEX))
         @column += value.length
         type = :NUMBER
+      elsif @nesting && (value = @scanner.scan(/&/))
+        @column += 1
+        type = :AMPERSAND
       else
         type = :INVALID
         value = scan_invalid(tolerant, { line: line, column: column, offset: offset })
