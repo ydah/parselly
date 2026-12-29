@@ -55,6 +55,14 @@ selectors.each do |name, selector|
     ast.count
   end
 
+  measure("#{name} extract classes", iterations) do
+    ast.classes
+  end
+
+  measure("#{name} extract attributes", iterations) do
+    ast.attributes
+  end
+
   measure("#{name} descendants (cached)", iterations) do
     ast.descendants
   end

@@ -262,8 +262,13 @@ module Parselly
       self
     end
 
-    def find_all(type)
-      each.select { |node| node.type == type }
+    NO_TYPE_FILTER = Object.new.freeze
+    private_constant :NO_TYPE_FILTER
+
+    def find_all(type = NO_TYPE_FILTER)
+      return super() if type.equal?(NO_TYPE_FILTER)
+
+      select { |node| node.type == type }
     end
 
     def siblings
@@ -359,15 +364,16 @@ module Parselly
     end
 
     def id
-      find { |node| node.type == :id_selector }&.value
+      each { |node| return node.value if node.type == :id_selector }
+      nil
     end
 
     def ids
-      each.with_object([]) { |node, result| result << node.value if node.type == :id_selector }
+      collect_nodes(:id_selector, &:value)
     end
 
     def classes
-      each.with_object([]) { |node, result| result << node.value if node.type == :class_selector }
+      collect_nodes(:class_selector, &:value)
     end
 
     def attribute?
@@ -375,33 +381,38 @@ module Parselly
     end
 
     def attributes
-      attribute_selector_nodes.map { |node| extract_attribute_info(node) }
+      collect_nodes(:attribute_selector) { |node| extract_attribute_info(node) }
     end
 
     def attribute_selectors
-      attribute_selector_nodes.map { |node| extract_attribute_node(node) }
+      collect_nodes(:attribute_selector) { |node| extract_attribute_node(node) }
     end
 
     def pseudo_classes
-      each.with_object([]) do |node, result|
-        if [:pseudo_class, :pseudo_element, :pseudo_function, :pseudo_element_function].include?(node.type)
-          result << node.value
+      names = []
+      each do |node|
+        case node.type
+        when :pseudo_class, :pseudo_element, :pseudo_function, :pseudo_element_function
+          names << node.value
         end
       end
+      names
     end
 
     def pseudo_class_names
-      each.with_object([]) { |node, result| result << node.value if node.type == :pseudo_class }
+      collect_nodes(:pseudo_class, &:value)
     end
 
     def pseudo_element_names
-      each.with_object([]) do |node, result|
-        result << node.value if [:pseudo_element, :pseudo_element_function].include?(node.type)
+      names = []
+      each do |node|
+        names << node.value if node.type == :pseudo_element || node.type == :pseudo_element_function
       end
+      names
     end
 
     def pseudo_function_names
-      each.with_object([]) { |node, result| result << node.value if node.type == :pseudo_function }
+      collect_nodes(:pseudo_function, &:value)
     end
 
     def type_selector?
@@ -409,25 +420,25 @@ module Parselly
     end
 
     def type_names
-      each.with_object([]) { |node, result| result << node.value if node.type == :type_selector }
+      collect_nodes(:type_selector, &:value)
     end
 
     def type_selectors
-      each.with_object([]) do |node, result|
-        next unless node.type == :type_selector
-
+      collect_nodes(:type_selector) do |node|
         detail = { name: node.value, raw_name: node.raw_value, position: node.position }
         detail[:namespace] = node.namespace unless node.namespace.nil?
-        result << detail
+        detail
       end
     end
 
     def combinators
-      each.with_object([]) do |node, result|
+      result = []
+      each do |node|
         next unless COMBINATOR_TYPES.key?(node.type)
 
         result << { type: node.type, value: node.value, position: node.position }
       end
+      result
     end
 
     def selector_list?
@@ -606,8 +617,10 @@ module Parselly
       end
     end
 
-    def attribute_selector_nodes
-      each.select { |node| node.type == :attribute_selector }
+    def collect_nodes(type)
+      result = []
+      each { |node| result << yield(node) if node.type == type }
+      result
     end
 
     def extract_attribute_info(node)

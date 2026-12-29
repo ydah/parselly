@@ -368,6 +368,23 @@ RSpec.describe Parselly::Node do
   end
 
   describe '#find_all' do
+    it 'supports the Enumerable block and enumerator forms' do
+      ast = parser.parse('#main.card > a.card')
+      expect(ast.find_all { |node| node.value == 'card' }).to eq(ast.find_all(:class_selector))
+      expect(ast.find_all).to be_a(Enumerator)
+      expect(ast.find_all.each { |node| node.value == 'main' }).to eq(ast.find_all(:id_selector))
+      expect(ast.find_all(nil)).to eq([])
+    end
+
+    it 'keeps duplicate matches in source order for nested and edited selectors' do
+      ast = parser.parse('a#main.x:has(> .y#sub), b#main.x')
+      expect(ast.id).to eq('main')
+      expect(ast.ids).to eq(%w[main sub main])
+      expect(ast.classes).to eq(%w[x y x])
+      ast.find_all(:class_selector)[1].value = 'changed'
+      expect(ast.classes).to eq(%w[x changed x])
+    end
+
     it 'finds all nodes of a given type' do
       root = described_class.new(:root)
       node_a = described_class.new(:target)
