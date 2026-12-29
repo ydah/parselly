@@ -36,6 +36,14 @@ RSpec.describe Parselly::Node do
       expect(node.position).to eq({ line: 5, column: 6, offset: 7 })
     end
 
+    it 'merges position overrides without changing the token' do
+      token = Parselly::Lexer.new('div', compact_positions: true).tokenize.first
+      node = described_class.new(:type_selector, 'div', token.position, line: 99, start_offset: 4, end_offset: 7)
+      expect(node.position).to include(line: 99, column: 1, start_offset: 4, end_offset: 7)
+      expect(node.source_range).to eq(4...7)
+      expect(token.position[:line]).to eq(1)
+    end
+
     it 'accepts range positions when a position hash is converted to keywords' do
       node = Parselly::Node.new(
         :type_selector,
@@ -878,6 +886,27 @@ RSpec.describe Parselly::Node do
         copy.classes.first << 'b'
         expect(copy.to_selector).to eq('.ab')
         expect(ast.to_selector).to eq('.a')
+      end
+
+      it 'preserves source ranges without changing how subclasses are constructed' do
+        subclass = Class.new(Parselly::Node) do
+          def initialize(type, value = nil, position = {}, **options)
+            super
+          end
+        end
+        node = subclass.new(:class_selector, 'x', { offset: 2, end_offset: 4 })
+        node.position[:offset] = 9
+        copy = node.deep_dup
+        expect(copy).to be_a(subclass)
+        expect(copy.position[:offset]).to eq(9)
+        expect(copy.source_range).to eq(2...4)
+      end
+
+      it 'does not infer an original range from a later position assignment when copying' do
+        node = Parselly::Node.new(:type_selector, 'x')
+        node.position = { offset: 4, end_offset: 5 }
+        expect(node.source_range).to be_nil
+        expect(node.deep_dup.source_range).to be_nil
       end
 
       it 'keeps parent links and descendant cache valid for direct children mutation' do
