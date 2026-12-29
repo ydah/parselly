@@ -743,7 +743,11 @@ def parse_partial_ast(offset)
     when :RPAREN, :RBRACKET then depth -= 1
     end
     next unless depth.zero? && CAN_END_COMPOUND.include?(token.type)
-    next if token.type == :IDENT && @tokens[index - 1].type == :COLON && @tokens[index + 1].type == :LPAREN
+    if token.type == :IDENT && @tokens[index - 1].type == :COLON
+      following = index + 1
+      following += 1 if @tokens[following].type == :DESCENDANT
+      next if @tokens[following].type == :LPAREN
+    end
 
     limit = index + 1
   end

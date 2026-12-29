@@ -84,6 +84,13 @@ RSpec.describe Parselly do
       expect(result.first_error).to include(line: 2, column: 1, offset: 5)
     end
 
+    it 'tracks the end of unterminated comments when the token limit includes EOF' do
+      input = "a, /* comment\r\n日本語"
+      result = described_class.parse(input, tolerant: true, max_tokens: 3)
+      expect(result.first_error).to include(line: 2, column: 4, offset: input.bytesize)
+      expect(result.first_error[:message]).to include('max_tokens')
+    end
+
     it 'stops at the first excess token before lexing later invalid input' do
       input = ".\0\r\n日本@"
       error = {

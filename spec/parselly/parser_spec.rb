@@ -314,6 +314,8 @@ RSpec.describe Parselly::Parser do
 
     it 'keeps a complete prefix without turning a broken function into a pseudo-class' do
       expect(parser.parse('a:is(> .bad)', tolerant: true).ast.to_selector).to eq('a')
+      expect(parser.parse('a:is (.bad)', tolerant: true).ast.to_selector).to eq('a')
+      expect(parser.parse('a:hover .foo >', tolerant: true).ast.to_selector).to eq('a:hover .foo')
       expect(parser.parse('.a:not(.b, .c', tolerant: true).ast.to_selector).to eq('.a')
       expect(parser.parse('a:hover > b[data-x=', tolerant: true).ast.to_selector).to eq('a:hover > b')
       expect(parser.parse(':not(.b, .c', tolerant: true).ast).to be_nil

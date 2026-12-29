@@ -157,6 +157,7 @@ module Parselly
         else
           if @scanner.match?(%r{/\*})
             message = 'Unterminated comment'
+            update_position(@scanner.rest) if tolerant
             @scanner.terminate
           else
             message = "Unexpected character: #{@scanner.getch}"
@@ -222,14 +223,12 @@ module Parselly
     end
 
     def update_position(text)
-      unless text.include?("\n")
+      if (last_newline = text.rindex("\n"))
+        @line += text.count("\n")
+        @column = text.length - last_newline
+      else
         @column += text.length
-        return
       end
-
-      lines = text.split("\n", -1)
-      @line += lines.length - 1
-      @column = lines.last.length + 1
     end
 
     def current_position
