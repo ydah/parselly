@@ -211,18 +211,19 @@ module Parselly
 
       scanner = StringScanner.new(input)
       output = +''
-      output << scanner.scan(/[^\r\f\0]*/)
       @offset_changes = []
       @offset_delta = 0
-      while (source = scanner.scan(/\r\n?|[\f\0]/))
-        replacement = source == "\0" ? REPLACEMENT_CHARACTER : "\n"
-        output << replacement
-        if source.bytesize != replacement.bytesize
-          @offset_changes << [output.bytesize, scanner.pos - output.bytesize]
-        end
-        output << scanner.scan(/[^\r\f\0]*/)
+      previous_delta = 0
+      while (text = scanner.scan_until(/\r\n?|[\f\0]/))
+        replacement = text.end_with?("\0") ? REPLACEMENT_CHARACTER : "\n"
+        output << text.chop! << replacement
+        delta = scanner.pos - output.bytesize
+        next if delta == previous_delta
+
+        @offset_changes << output.bytesize << delta
+        previous_delta = delta
       end
-      output
+      output << scanner.rest
     rescue Encoding::CompatibilityError
       raise_lexer_error('Incompatible input encoding', { line: 1, column: 1, offset: 0 })
     end
@@ -245,8 +246,9 @@ module Parselly
     def original_offset(offset)
       return offset unless @offset_changes
 
-      while (change = @offset_changes.first) && change.first <= offset
-        @offset_delta = @offset_changes.shift.last
+      while (change = @offset_changes.first) && change <= offset
+        @offset_changes.shift
+        @offset_delta = @offset_changes.shift
       end
       offset + @offset_delta
     end

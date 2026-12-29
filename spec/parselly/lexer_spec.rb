@@ -253,6 +253,14 @@ RSpec.describe Parselly::Lexer do
         expect(ff_tokens[1][2]).to include(line: 2, column: 1, offset: 4)
       end
 
+      it 'maps token edges when CRLF and null replacements cancel their size changes' do
+        source = "a\r\n\r\n.\0\r\n#b\f"
+        tokens = described_class.new(source).tokenize
+        expect(tokens.map { |token| token.position.values_at(:offset, :end_offset) })
+          .to eq([[0, 1], [5, 6], [6, 7], [9, 10], [10, 11], [12, 12]])
+        expect(tokens.last.position).to include(line: 5, column: 1)
+      end
+
       it 'tracks original byte offsets across mixed replacements and comments' do
         input = +"あ\0\0\r\n/*\r\n\0*/\f.😀\r\n"
         lexer = described_class.new(input)
