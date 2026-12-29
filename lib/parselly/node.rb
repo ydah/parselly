@@ -316,7 +316,7 @@ module Parselly
 
         case node.type
         when :selector_list
-          push_selector_list(stack, node.children)
+          push_joined_children(stack, node.children)
         when :selector
           leading = COMBINATOR_TYPES[node.children.first&.type]
           if leading
@@ -341,14 +341,14 @@ module Parselly
             output << '('
             stack << ')'
             part = node.type == :pseudo_element_function && node.value.to_s.casecmp?('part')
-            push_selector_list(stack, node.children, part ? ' ' : ', ')
+            push_joined_children(stack, node.children, part ? ' ' : ', ')
           end
         when :descendant_combinator
           output << ' '
         when :child_combinator, :adjacent_combinator, :sibling_combinator, :column_combinator
           output << ' ' << COMBINATOR_TYPES.fetch(node.type) << ' '
         when :nth_selector_argument
-          stack << node.children[1] << ' of ' << node.children[0]
+          push_joined_children(stack, node.children, ' of ')
         when :argument
           if node.quote
             append_string(output, node, mode, node.quote)
@@ -588,7 +588,7 @@ module Parselly
       other.children.each { |child| add_child(child.dup_tree) }
     end
 
-    def push_selector_list(stack, children, separator = ', ')
+    def push_joined_children(stack, children, separator = ', ')
       index = children.length
       while index.positive?
         index -= 1

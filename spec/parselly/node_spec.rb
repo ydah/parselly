@@ -476,6 +476,17 @@ RSpec.describe Parselly::Node do
   end
 
   describe '#to_selector' do
+    it 'omits the of separator after removing an nth-child filter' do
+      ast = parser.parse('li:nth-child(2n of .featured)')
+      argument = ast.find_all(:nth_selector_argument).first
+      filter = argument.remove_child(1)
+      expect(ast.to_selector).to eq('li:nth-child(2n)')
+      expect(ast.to_selector(mode: :preserve)).to eq('li:nth-child(2n)')
+      expect(ast.specificity).to eq([0, 1, 1])
+      argument.add_child(filter)
+      expect(ast.to_selector).to eq('li:nth-child(2n of .featured)')
+    end
+
     it 'converts a type selector back to string' do
       ast = parser.parse('div')
       expect(ast.to_selector).to eq('div')
