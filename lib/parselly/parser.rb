@@ -655,9 +655,9 @@ end
 
 require 'set'
 
-# Pre-computed sets for faster lookup
 CAN_END_COMPOUND = Set[:IDENT, :STAR, :RPAREN, :RBRACKET, :NUMBER].freeze
-CAN_START_COMPOUND = Set[:IDENT, :STAR, :DOT, :HASH, :LBRACKET, :COLON].freeze
+SIGNIFICANT_SPACE_BEFORE = Set[:IDENT, :STAR, :DOT, :HASH, :LBRACKET, :COLON, :PIPE, :LPAREN].freeze
+SIGNIFICANT_SPACE_AFTER = (CAN_END_COMPOUND | [:DOT, :HASH, :COLON, :PIPE, :LANG]).freeze
 NTH_PSEUDO_NAMES = Set['nth-child', 'nth-last-child', 'nth-of-type', 'nth-last-of-type', 'nth-col', 'nth-last-col'].freeze
 AN_PLUS_B_REGEX = /\A(?:even|odd|[+-]?(?:\d*n(?:[+-]\d+)?|\d+))\z/i.freeze
 SELECTOR_LIST_PSEUDO_NAMES = Set['is', 'where', 'not'].freeze
@@ -824,7 +824,9 @@ def preprocess_tokens!
         token.type = :NTH_OFFSET
       end
     when :IDENT
-      if nth_name && previous.type == :LPAREN
+      if @tokens[index + 1].type == :RBRACKET && follows_attribute_value?(previous, token)
+        token.type = :MODIFIER
+      elsif nth_name && previous.type == :LPAREN
         token.type = :NTH_IDENT
       elsif nth_name && token.value.to_s.casecmp?('of') && %w[nth-child nth-last-child].include?(nth_name) &&
             token_gap?(previous, token) && token_gap?(token, @tokens[index + 1])
@@ -833,14 +835,21 @@ def preprocess_tokens!
       end
     end
 
-    if previous && CAN_END_COMPOUND.include?(previous.type) &&
-       CAN_START_COMPOUND.include?(token.type) && token_gap?(previous, token)
+    if previous && token_gap?(previous, token) &&
+       SIGNIFICANT_SPACE_AFTER.include?(previous.type) && SIGNIFICANT_SPACE_BEFORE.include?(token.type)
       tokens << Parselly::Lexer::Token.new(type: :DESCENDANT, value: ' ', position: token.position)
     end
     tokens << token
     previous = token
   end
   @tokens = tokens
+end
+
+def follows_attribute_value?(previous, token)
+  case previous&.type
+  when :STRING then true
+  when :IDENT, :NUMBER then token_gap?(previous, token)
+  end
 end
 
 def token_gap?(current, next_tok)
@@ -937,56 +946,56 @@ end
 ##### State transition tables begin ###
 
 racc_action_table = [
-    77,    80,    36,    86,    53,    19,    15,    16,     8,    17,
-    37,    20,    54,    18,    41,    26,    27,    28,    29,    30,
-   104,    44,    42,   105,    55,    34,    45,     9,    85,    84,
-    77,    80,    56,    86,    46,    35,    15,    16,     8,    17,
-    97,    43,    98,    18,    38,    26,    27,    28,    29,    30,
-    73,    72,    39,    74,     7,    91,    92,     9,    85,    84,
-    15,    16,     8,    17,     7,    34,    97,    18,    98,    47,
-    15,    16,     8,    17,    91,    92,     7,    18,    97,    20,
-    98,     9,    15,    16,     8,    17,     7,    65,    97,    18,
-    98,     9,    15,    16,     8,    17,    66,    67,     7,    18,
-    68,    69,    70,     9,    15,    16,     8,    17,    75,    15,
-    16,    18,    17,     9,     7,    76,    18,    93,    95,    99,
-    15,    16,     8,    17,    57,     9,   100,    18,   101,    26,
-    27,    28,    29,    30,    59,    60,    61,    62,    63,    64,
-   106,     9,    15,    16,   110,    17,   114,   115,   106,    18,
-    26,    27,    28,    29,    30,    26,    27,    28,    29,    30,
+    77,    80,    36,    86,    53,    19,    55,    15,    16,     8,
+    17,    37,    20,    54,    18,    56,    26,    27,    28,    29,
+    30,    44,    91,    92,    77,    80,    45,    86,     9,    85,
+    84,    15,    16,     8,    17,    46,    41,    97,    18,    98,
+    26,    27,    28,    29,    30,    42,    73,    72,     7,    74,
+    91,    92,     9,    85,    84,    15,    16,     8,    17,     7,
+    34,    97,    18,    98,    43,    34,    15,    16,     8,    17,
+     7,   104,    35,    18,   105,    38,     9,    15,    16,     8,
+    17,     7,    39,    97,    18,    98,    47,     9,    15,    16,
+     8,    17,     7,    20,    97,    18,    98,    65,     9,    15,
+    16,     8,    17,    66,    67,     7,    18,    68,    69,     9,
+    70,    75,    15,    16,     8,    17,    57,    76,    93,    18,
+     9,    26,    27,    28,    29,    30,    59,    60,    61,    62,
+    63,    64,    95,     9,    15,    16,    99,    17,   100,    15,
+    16,    18,    17,   101,   106,   110,    18,    26,    27,    28,
+    29,    30,    26,    27,    28,    29,    30,   114,   115,   106,
    110,   123,   124 ]
 
 racc_action_check = [
-    68,    68,     9,    68,    34,     1,    68,    68,    68,    68,
-     9,     2,    34,    68,    17,    68,    68,    68,    68,    68,
-    85,    18,    17,    85,    35,     7,    18,    68,    68,    68,
-    93,    93,    35,    93,    18,     8,    93,    93,    93,    93,
-    84,    17,    84,    93,    15,    93,    93,    93,    93,    93,
-    58,    58,    16,    58,     0,    69,    69,    93,    93,    93,
-     0,     0,     0,     0,    20,    77,    77,     0,    77,    19,
-    20,    20,    20,    20,   110,   110,    23,    20,   101,    21,
-   101,     0,    23,    23,    23,    23,    89,    41,   104,    23,
-   104,    20,    89,    89,    89,    89,    42,    43,   100,    89,
-    44,    45,    46,    23,   100,   100,   100,   100,    65,     4,
-     4,   100,     4,    89,   106,    66,     4,    70,    71,    78,
-   106,   106,   106,   106,    40,   100,    81,   106,    83,   106,
-   106,   106,   106,   106,    40,    40,    40,    40,    40,    40,
-    87,   106,    32,    32,    90,    32,    94,    97,   107,    32,
-     3,     3,     3,     3,     3,    24,    24,    24,    24,    24,
+    68,    68,     9,    68,    34,     1,    35,    68,    68,    68,
+    68,     9,     2,    34,    68,    35,    68,    68,    68,    68,
+    68,    18,    69,    69,    93,    93,    18,    93,    68,    68,
+    68,    93,    93,    93,    93,    18,    17,    84,    93,    84,
+    93,    93,    93,    93,    93,    17,    58,    58,     0,    58,
+   110,   110,    93,    93,    93,     0,     0,     0,     0,    20,
+    77,    77,     0,    77,    17,     7,    20,    20,    20,    20,
+    23,    85,     8,    20,    85,    15,     0,    23,    23,    23,
+    23,    89,    16,   101,    23,   101,    19,    20,    89,    89,
+    89,    89,   100,    21,   104,    89,   104,    41,    23,   100,
+   100,   100,   100,    42,    43,   106,   100,    44,    45,    89,
+    46,    65,   106,   106,   106,   106,    40,    66,    70,   106,
+   100,   106,   106,   106,   106,   106,    40,    40,    40,    40,
+    40,    40,    71,   106,     4,     4,    78,     4,    81,    32,
+    32,     4,    32,    83,    87,    90,    32,     3,     3,     3,
+     3,     3,    24,    24,    24,    24,    24,    94,    97,   107,
    111,   112,   113 ]
 
 racc_action_pointer = [
-    52,     5,    -5,   133,   101,   nil,   nil,    -4,     6,     0,
-   nil,   nil,   nil,   nil,   nil,    42,    50,    12,    19,    69,
-    62,    63,   nil,    74,   138,   nil,   nil,   nil,   nil,   nil,
-   nil,   nil,   134,   nil,     2,    22,   nil,   nil,   nil,   nil,
-   112,    58,    67,    95,    87,    88,   100,   nil,   nil,   nil,
-   nil,   nil,   nil,   nil,   nil,   nil,   nil,   nil,    48,   nil,
-   nil,   nil,   nil,   nil,   nil,   106,   113,   nil,    -2,    53,
-   104,   116,   nil,   nil,   nil,   nil,   nil,    36,   105,   nil,
-   nil,   120,   nil,   126,    10,    18,   nil,   124,   nil,    84,
-   128,   nil,   nil,    28,   134,   nil,   nil,   142,   nil,   nil,
-    96,    48,   nil,   nil,    58,   nil,   112,   132,   nil,   nil,
-    72,   144,   147,   148,   nil,   nil,   nil,   nil,   nil,   nil,
+    46,     5,    -5,   129,   125,   nil,   nil,    35,    42,     0,
+   nil,   nil,   nil,   nil,   nil,    73,    80,    34,    19,    86,
+    57,    76,   nil,    68,   134,   nil,   nil,   nil,   nil,   nil,
+   nil,   nil,   130,   nil,     2,     4,   nil,   nil,   nil,   nil,
+   103,    67,    73,   102,    93,    94,   108,   nil,   nil,   nil,
+   nil,   nil,   nil,   nil,   nil,   nil,   nil,   nil,    44,   nil,
+   nil,   nil,   nil,   nil,   nil,   109,   115,   nil,    -2,    20,
+   104,   124,   nil,   nil,   nil,   nil,   nil,    30,   121,   nil,
+   nil,   132,   nil,   141,     6,    69,   nil,   127,   nil,    79,
+   128,   nil,   nil,    22,   144,   nil,   nil,   153,   nil,   nil,
+    90,    52,   nil,   nil,    63,   nil,   103,   142,   nil,   nil,
+    48,   143,   146,   147,   nil,   nil,   nil,   nil,   nil,   nil,
    nil,   nil,   nil,   nil,   nil ]
 
 racc_action_default = [
@@ -1044,89 +1053,89 @@ racc_goto_default = [
 
 racc_reduce_table = [
   0, 0, :racc_error,
-  2, 37, :_reduce_1,
-  0, 38, :_reduce_2,
-  2, 38, :_reduce_3,
-  2, 35, :_reduce_4,
-  2, 41, :_reduce_5,
-  0, 42, :_reduce_6,
-  2, 42, :_reduce_7,
-  2, 36, :_reduce_8,
-  1, 40, :_reduce_9,
-  1, 40, :_reduce_10,
-  1, 40, :_reduce_11,
-  1, 40, :_reduce_12,
-  1, 40, :_reduce_13,
-  2, 39, :_reduce_14,
-  1, 43, :_reduce_15,
-  1, 43, :_reduce_16,
-  0, 47, :_reduce_17,
-  2, 47, :_reduce_18,
-  1, 44, :_reduce_19,
-  1, 45, :_reduce_20,
-  1, 45, :_reduce_21,
-  3, 45, :_reduce_22,
-  3, 45, :_reduce_23,
-  2, 45, :_reduce_24,
-  3, 45, :_reduce_25,
-  3, 45, :_reduce_26,
-  2, 45, :_reduce_27,
-  1, 46, :_reduce_28,
-  1, 46, :_reduce_29,
-  1, 46, :_reduce_30,
-  1, 46, :_reduce_31,
-  1, 46, :_reduce_32,
-  2, 48, :_reduce_33,
-  2, 49, :_reduce_34,
-  3, 50, :_reduce_35,
-  6, 50, :_reduce_36,
-  1, 53, :_reduce_37,
-  3, 53, :_reduce_38,
-  3, 53, :_reduce_39,
-  2, 53, :_reduce_40,
-  1, 54, :_reduce_41,
-  1, 54, :_reduce_42,
-  1, 54, :_reduce_43,
-  1, 54, :_reduce_44,
-  1, 54, :_reduce_45,
-  1, 54, :_reduce_46,
-  1, 55, :_reduce_47,
-  1, 55, :_reduce_48,
-  1, 55, :_reduce_49,
-  0, 56, :_reduce_50,
-  1, 56, :_reduce_51,
-  2, 59, :_reduce_52,
-  0, 60, :_reduce_53,
-  2, 60, :_reduce_54,
-  2, 51, :_reduce_55,
-  5, 51, :_reduce_56,
-  6, 51, :_reduce_57,
-  1, 58, :_reduce_none,
-  1, 58, :_reduce_none,
-  3, 52, :_reduce_60,
-  6, 52, :_reduce_61,
-  1, 57, :_reduce_62,
-  1, 57, :_reduce_63,
-  1, 57, :_reduce_64,
-  1, 57, :_reduce_65,
-  3, 61, :_reduce_66,
-  0, 66, :_reduce_none,
-  1, 66, :_reduce_none,
-  1, 62, :_reduce_69,
-  3, 62, :_reduce_70,
-  2, 62, :_reduce_71,
-  3, 62, :_reduce_72,
-  2, 62, :_reduce_73,
-  1, 64, :_reduce_74,
-  2, 64, :_reduce_75,
-  2, 65, :_reduce_76,
-  1, 65, :_reduce_77,
-  2, 68, :_reduce_78,
-  0, 69, :_reduce_79,
-  2, 69, :_reduce_80,
-  2, 63, :_reduce_81,
-  1, 67, :_reduce_82,
-  2, 67, :_reduce_83 ]
+  2, 38, :_reduce_1,
+  0, 39, :_reduce_2,
+  2, 39, :_reduce_3,
+  2, 36, :_reduce_4,
+  2, 42, :_reduce_5,
+  0, 43, :_reduce_6,
+  2, 43, :_reduce_7,
+  2, 37, :_reduce_8,
+  1, 41, :_reduce_9,
+  1, 41, :_reduce_10,
+  1, 41, :_reduce_11,
+  1, 41, :_reduce_12,
+  1, 41, :_reduce_13,
+  2, 40, :_reduce_14,
+  1, 44, :_reduce_15,
+  1, 44, :_reduce_16,
+  0, 48, :_reduce_17,
+  2, 48, :_reduce_18,
+  1, 45, :_reduce_19,
+  1, 46, :_reduce_20,
+  1, 46, :_reduce_21,
+  3, 46, :_reduce_22,
+  3, 46, :_reduce_23,
+  2, 46, :_reduce_24,
+  3, 46, :_reduce_25,
+  3, 46, :_reduce_26,
+  2, 46, :_reduce_27,
+  1, 47, :_reduce_28,
+  1, 47, :_reduce_29,
+  1, 47, :_reduce_30,
+  1, 47, :_reduce_31,
+  1, 47, :_reduce_32,
+  2, 49, :_reduce_33,
+  2, 50, :_reduce_34,
+  3, 51, :_reduce_35,
+  6, 51, :_reduce_36,
+  1, 54, :_reduce_37,
+  3, 54, :_reduce_38,
+  3, 54, :_reduce_39,
+  2, 54, :_reduce_40,
+  1, 55, :_reduce_41,
+  1, 55, :_reduce_42,
+  1, 55, :_reduce_43,
+  1, 55, :_reduce_44,
+  1, 55, :_reduce_45,
+  1, 55, :_reduce_46,
+  1, 56, :_reduce_47,
+  1, 56, :_reduce_48,
+  1, 56, :_reduce_49,
+  0, 57, :_reduce_50,
+  1, 57, :_reduce_51,
+  2, 60, :_reduce_52,
+  0, 61, :_reduce_53,
+  2, 61, :_reduce_54,
+  2, 52, :_reduce_55,
+  5, 52, :_reduce_56,
+  6, 52, :_reduce_57,
+  1, 59, :_reduce_none,
+  1, 59, :_reduce_none,
+  3, 53, :_reduce_60,
+  6, 53, :_reduce_61,
+  1, 58, :_reduce_62,
+  1, 58, :_reduce_63,
+  1, 58, :_reduce_64,
+  1, 58, :_reduce_65,
+  3, 62, :_reduce_66,
+  0, 67, :_reduce_none,
+  1, 67, :_reduce_none,
+  1, 63, :_reduce_69,
+  3, 63, :_reduce_70,
+  2, 63, :_reduce_71,
+  3, 63, :_reduce_72,
+  2, 63, :_reduce_73,
+  1, 65, :_reduce_74,
+  2, 65, :_reduce_75,
+  2, 66, :_reduce_76,
+  1, 66, :_reduce_77,
+  2, 69, :_reduce_78,
+  0, 70, :_reduce_79,
+  2, 70, :_reduce_80,
+  2, 64, :_reduce_81,
+  1, 68, :_reduce_82,
+  2, 68, :_reduce_83 ]
 
 racc_reduce_n = 84
 
@@ -1141,34 +1150,35 @@ racc_token_table = {
   :NUMBER => 5,
   :OF => 6,
   :LANG => 7,
-  :HASH => 8,
-  :DOT => 9,
-  :STAR => 10,
-  :LBRACKET => 11,
-  :RBRACKET => 12,
-  :LPAREN => 13,
-  :RPAREN => 14,
-  :COLON => 15,
-  :COMMA => 16,
-  :CHILD => 17,
-  :ADJACENT => 18,
-  :SIBLING => 19,
-  :DESCENDANT => 20,
-  :COLUMN => 21,
-  :EQUAL => 22,
-  :INCLUDES => 23,
-  :DASHMATCH => 24,
-  :PREFIXMATCH => 25,
-  :SUFFIXMATCH => 26,
-  :SUBSTRINGMATCH => 27,
-  :MINUS => 28,
-  :PIPE => 29,
-  :SIGN => 30,
-  :NTH_IDENT => 31,
-  :NTH_OFFSET => 32,
-  "-temp-group" => 33 }
+  :MODIFIER => 8,
+  :HASH => 9,
+  :DOT => 10,
+  :STAR => 11,
+  :LBRACKET => 12,
+  :RBRACKET => 13,
+  :LPAREN => 14,
+  :RPAREN => 15,
+  :COLON => 16,
+  :COMMA => 17,
+  :CHILD => 18,
+  :ADJACENT => 19,
+  :SIBLING => 20,
+  :DESCENDANT => 21,
+  :COLUMN => 22,
+  :EQUAL => 23,
+  :INCLUDES => 24,
+  :DASHMATCH => 25,
+  :PREFIXMATCH => 26,
+  :SUFFIXMATCH => 27,
+  :SUBSTRINGMATCH => 28,
+  :MINUS => 29,
+  :PIPE => 30,
+  :SIGN => 31,
+  :NTH_IDENT => 32,
+  :NTH_OFFSET => 33,
+  "-temp-group" => 34 }
 
-racc_nt_base = 34
+racc_nt_base = 35
 
 racc_use_result_var = true
 
@@ -1198,6 +1208,7 @@ Racc_token_to_s_table = [
   "NUMBER",
   "OF",
   "LANG",
+  "MODIFIER",
   "HASH",
   "DOT",
   "STAR",

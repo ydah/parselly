@@ -34,6 +34,23 @@ RSpec.describe Parselly::Parser do
       expect(find_all(ast, :descendant_combinator).size).to eq(1)
       expect(ast.to_selector).to eq('div .foo')
     end
+
+    it 'distinguishes a namespaced type from a descendant in the empty namespace' do
+      ast = parser.parse('a|b, a |b, svg|* |*, [foo] |c')
+      expect(ast.to_selector).to eq('a|b, a |b, svg|* |*, [foo] |c')
+      expect(ast.specificities).to eq([[0, 0, 1], [0, 0, 2], [0, 0, 0], [0, 1, 1]])
+    end
+
+    it 'rejects spaces within names and before function parentheses' do
+      invalid = ['a. x', '# id', ': hover', ': :after', ':: before', ':is (.x)', ':lang (ja)',
+                 ':nth-child (odd)', 'svg| a', 'a | b', '[x |id]', '[x| id]', '[* |title]']
+      invalid.each do |selector|
+        expect { parser.parse(selector) }.to raise_error(Parselly::SyntaxError), selector
+      end
+      result = parser.parse('a, . bad, :is (.x), |b', tolerant: true)
+      expect(result.ast.to_selector).to eq('a, |b')
+      expect(result.errors.map { |e| e[:offset] }).to eq([5, 14])
+    end
   end
 
   describe 'source positions' do
@@ -131,6 +148,16 @@ RSpec.describe Parselly::Parser do
       expect(ast.type_selectors.first).to include(name: 'a', namespace: 'svg')
       expect(ast.attribute_selectors.first).to include(name: 'href', namespace: '*')
       expect(ast.to_selector(mode: :preserve)).to eq('svg|a[*|href]')
+    end
+
+    it 'keeps unquoted values and their modifiers in the same attribute' do
+      ast = parser.parse("[type=text i][data-count=12 S] [svg|href^=foo\nI]")
+      expect(ast.attribute_selectors.map { |a| a.values_at(:value, :modifier) })
+        .to eq([%w[text i], %w[12 s], %w[foo i]])
+      expect(ast.to_selector).to eq('[type="text" i][data-count="12" s] [svg|href^="foo" i]')
+      expect(parser.parse(':nth-child(2n of [x=a i])').to_selector).to eq(':nth-child(2n of [x="a" i])')
+      expect { parser.parse('[type=text q]') }.to raise_error(Parselly::SyntaxError, /invalid attribute modifier/)
+      expect { parser.parse('[count=12i]') }.to raise_error(Parselly::SyntaxError)
     end
 
     it 'parses language ranges as arguments, preserving quotes and escapes' do

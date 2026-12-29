@@ -1,7 +1,7 @@
 class Parselly::Parser
   expect 0
   error_on_expect_mismatch
-  token IDENT STRING BAD_STRING NUMBER OF LANG
+  token IDENT STRING BAD_STRING NUMBER OF LANG MODIFIER
         HASH DOT STAR
         LBRACKET RBRACKET
         LPAREN RPAREN
@@ -247,7 +247,7 @@ rule
   attr_modifier
     :
       { result = nil }
-    | IDENT
+    | MODIFIER
       { result = attribute_modifier_value(val[0]) }
     ;
 
@@ -361,9 +361,9 @@ end
 ---- header
 require 'set'
 
-# Pre-computed sets for faster lookup
 CAN_END_COMPOUND = Set[:IDENT, :STAR, :RPAREN, :RBRACKET, :NUMBER].freeze
-CAN_START_COMPOUND = Set[:IDENT, :STAR, :DOT, :HASH, :LBRACKET, :COLON].freeze
+SIGNIFICANT_SPACE_BEFORE = Set[:IDENT, :STAR, :DOT, :HASH, :LBRACKET, :COLON, :PIPE, :LPAREN].freeze
+SIGNIFICANT_SPACE_AFTER = (CAN_END_COMPOUND | [:DOT, :HASH, :COLON, :PIPE, :LANG]).freeze
 NTH_PSEUDO_NAMES = Set['nth-child', 'nth-last-child', 'nth-of-type', 'nth-last-of-type', 'nth-col', 'nth-last-col'].freeze
 AN_PLUS_B_REGEX = /\A(?:even|odd|[+-]?(?:\d*n(?:[+-]\d+)?|\d+))\z/i.freeze
 SELECTOR_LIST_PSEUDO_NAMES = Set['is', 'where', 'not'].freeze
@@ -527,7 +527,9 @@ def preprocess_tokens!
         token.type = :NTH_OFFSET
       end
     when :IDENT
-      if nth_name && previous.type == :LPAREN
+      if @tokens[index + 1].type == :RBRACKET && follows_attribute_value?(previous, token)
+        token.type = :MODIFIER
+      elsif nth_name && previous.type == :LPAREN
         token.type = :NTH_IDENT
       elsif nth_name && token.value.to_s.casecmp?('of') && %w[nth-child nth-last-child].include?(nth_name) &&
             token_gap?(previous, token) && token_gap?(token, @tokens[index + 1])
@@ -536,14 +538,21 @@ def preprocess_tokens!
       end
     end
 
-    if previous && CAN_END_COMPOUND.include?(previous.type) &&
-       CAN_START_COMPOUND.include?(token.type) && token_gap?(previous, token)
+    if previous && token_gap?(previous, token) &&
+       SIGNIFICANT_SPACE_AFTER.include?(previous.type) && SIGNIFICANT_SPACE_BEFORE.include?(token.type)
       tokens << Parselly::Lexer::Token.new(type: :DESCENDANT, value: ' ', position: token.position)
     end
     tokens << token
     previous = token
   end
   @tokens = tokens
+end
+
+def follows_attribute_value?(previous, token)
+  case previous&.type
+  when :STRING then true
+  when :IDENT, :NUMBER then token_gap?(previous, token)
+  end
 end
 
 def token_gap?(current, next_tok)
