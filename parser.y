@@ -2,7 +2,7 @@ class Parselly::Parser
   expect 0
   error_on_expect_mismatch
   token IDENT STRING BAD_STRING NUMBER OF LANG IDENT_FUNCTION PART MODIFIER
-        NAMED_ELEMENT TRANSITION_ELEMENT TRANSITION_TYPE
+        NAMED_ELEMENT TRANSITION_ELEMENT TRANSITION_TYPE HEADING
         HASH DOT STAR AMPERSAND
         LBRACKET RBRACKET
         LPAREN RPAREN
@@ -229,6 +229,25 @@ rule
         result.add_child(val[3])
         val[4].each { |pair| result.add_child(pair[1]) }
       }
+    | COLON HEADING LPAREN heading_level (COMMA heading_level)* RPAREN
+      {
+        result = prefixed_node(:pseudo_function, val, val[1], ':')
+        result.add_child(val[3])
+        val[4].each { |pair| result.add_child(pair[1]) }
+      }
+    ;
+
+  heading_level
+    : signed_number
+      {
+        first = val[0].first
+        number = val[0].last
+        if number.value.include?('.') || token_gap?(first, number)
+          raise_syntax_error('Parse error: expected an integer heading level', number.position)
+        end
+        level = val[0].join
+        result = Node.new(:integer_argument, level, first.position, number.position[:end_offset], raw_value: level.dup)
+      }
     ;
 
   language_range
@@ -312,9 +331,9 @@ rule
     ;
 
   an_plus_b
-    : nth_integer
+    : signed_number
       { result = an_plus_b_node(val[0]) }
-    | nth_integer IDENT nth_offset?
+    | signed_number IDENT nth_offset?
       { result = an_plus_b_node(val) }
     | NTH_IDENT nth_offset?
       { result = an_plus_b_node(val) }
@@ -324,7 +343,7 @@ rule
       { result = an_plus_b_node(val) }
     ;
 
-  nth_integer
+  signed_number
     : NUMBER
       { result = val }
     | SIGN NUMBER
@@ -366,7 +385,7 @@ CAN_END_COMPOUND = Set[:IDENT, :STAR, :AMPERSAND, :RPAREN, :RBRACKET, :NUMBER].f
 SIGNIFICANT_SPACE_BEFORE = Set[:IDENT, :STAR, :AMPERSAND, :DOT, :HASH, :LBRACKET, :COLON, :PIPE, :LPAREN].freeze
 PSEUDO_CLASS_FUNCTIONS = {
   'lang' => :LANG, 'dir' => :IDENT_FUNCTION, 'state' => :IDENT_FUNCTION,
-  'active-view-transition-type' => :TRANSITION_TYPE
+  'active-view-transition-type' => :TRANSITION_TYPE, 'heading' => :HEADING
 }.freeze
 PSEUDO_ELEMENT_FUNCTIONS = {
   'part' => :PART, 'highlight' => :NAMED_ELEMENT, 'view-transition-group-children' => :NAMED_ELEMENT,

@@ -316,6 +316,21 @@ RSpec.describe Parselly::Node do
       expect(parser.parse('::slotted(*)').specificity).to eq([0, 0, 1])
     end
 
+    it 'renders heading levels as integers and counts the pseudo-class once' do
+      source = 'h2:HEADING( +01, 2 ,-3 ), :heading, :where(:heading(1, 2))'
+      ast = parser.parse(source, freeze: true)
+      rendered = 'h2:HEADING(+01, 2, -3), :heading, :where(:heading(1, 2))'
+      expect(ast.to_selector).to eq(rendered)
+      expect(ast.to_selector(mode: :preserve)).to eq(rendered)
+      expect(ast.specificities).to eq([[0, 1, 1], [0, 1, 0], [0, 0, 0]])
+      expect(parser.parse(rendered).specificities).to eq(ast.specificities)
+      levels = ast.deep_dup.find_all(:integer_argument)
+      expect(levels.map(&:to_selector)).to eq(%w[+01 2 -3 1 2])
+      levels.first.value.replace('4')
+      expect(levels.first.to_selector).to eq('4')
+      expect(levels.first.to_selector(mode: :preserve)).to eq('+01')
+    end
+
     it 'calculates specificity on deep selectors and nested pseudo-classes' do
       expect(parser.parse('a > ' * 3_000 + 'b.x').specificity).to eq([0, 1, 3_001])
       nested = ':not(.a, ' * 1_000 + ':nth-child(2n of .a, #id)' + ')' * 1_000

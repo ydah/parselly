@@ -347,6 +347,36 @@ RSpec.describe Parselly::Parser do
       expect(result.ast.find_all(:argument).map(&:value)).to eq(['none'])
     end
 
+    it 'keeps signed heading levels in source order with their original byte ranges' do
+      source = "木:H\\45 ADING( 0,\r\n+002, -1, 99999 ), :heading, ::heading(.link)"
+      ast = parser.parse(source)
+      levels = ast.find_all(:pseudo_function).first.children
+      expect(levels.map(&:type).uniq).to eq([:integer_argument])
+      expect(levels.map(&:value)).to eq(%w[0 +002 -1 99999])
+      expect(levels.map(&:raw_value)).to eq(levels.map(&:value))
+      expect(levels.map { |level| source.byteslice(level.source_range) }).to eq(levels.map(&:value))
+      expect(levels[1].position).to include(line: 2, column: 1)
+      expect(ast.pseudo_class_names).to include('heading')
+      expect(ast.classes).to eq(['link'])
+    end
+
+    it 'rejects non-integers and incomplete heading lists' do
+      invalid = ['', ',1', '1,', '1,,2', '1 2', '1.0', '-0.5', '1e2', '+ 1', '2, - 3', '++1',
+                 'n', 'odd', '2n+1', '2 of .foo', '"3"', 'calc(1)', 'var(--level)']
+      invalid.each do |levels|
+        expect { parser.parse(":heading(#{levels})") }.to raise_error(Parselly::SyntaxError), levels
+      end
+      expect { parser.parse(':heading (1)') }.to raise_error(Parselly::SyntaxError)
+    end
+
+    it 'recovers around invalid heading levels without splitting on their commas' do
+      source = 'a, :heading(1, 2.5), :is(:heading(-3, +1)), :heading(odd), b'
+      result = parser.parse(source, tolerant: true)
+      expect(result.errors.map { |error| error[:offset] }).to eq([source.index('2.5'), source.index('odd')])
+      expect(result.ast.type_names).to eq(%w[a b])
+      expect(result.ast.find_all(:integer_argument).map(&:value)).to eq(%w[-3 +1])
+    end
+
     it 'supports nth-child selector arguments' do
       ast = parser.parse(':nth-child(2n+1 of li.important)')
       pseudo = find_all(ast, :pseudo_function).first

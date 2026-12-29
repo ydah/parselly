@@ -402,6 +402,8 @@ module Parselly
           else
             output << selector_identifier(node, mode)
           end
+        when :integer_argument
+          output << (mode == :preserve && node.raw_value ? node.raw_value : node.value).to_s
         when :nesting_selector, :wildcard_argument, :an_plus_b, :value,
              :equal_operator, :includes_operator, :dashmatch_operator,
              :prefixmatch_operator, :suffixmatch_operator, :substringmatch_operator

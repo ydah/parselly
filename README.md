@@ -135,6 +135,13 @@ ast.specificities
 #=> [[0, 0, 1], [0, 0, 1]]
 ```
 
+The [heading pseudo-class](https://drafts.csswg.org/selectors-5/#headings) accepts a comma-separated list of integer levels. Each `:integer_argument` keeps the sign and digits as a string.
+
+```ruby
+Parselly.parse(':heading(1, 2, 3)').find_all(:integer_argument).map(&:value)
+#=> ["1", "2", "3"]
+```
+
 ### Errors and limits
 
 Strict parsing raises `Parselly::LexError` or `Parselly::SyntaxError` for invalid selectors. Both inherit from `Parselly::ParseError`. The exception's `error` hash includes a message, one-based line and column, and a zero-based byte offset in the original string.
