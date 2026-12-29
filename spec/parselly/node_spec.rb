@@ -262,6 +262,30 @@ RSpec.describe Parselly::Node do
       expect(ast.as_json).to eq(ast.to_h)
       expect(ast.deconstruct_keys([:type])).to eq(type: :selector_list)
     end
+
+    it 'keeps child order and omits absent fields when deconstructing a tree' do
+      ast = parser.parse('a.foo, b')
+      hash = ast.to_h
+      expect(hash[:children].first[:children].map { |child| child[:value] }).to eq(%w[a foo])
+      expect(hash[:children].last[:children].first[:value]).to eq('b')
+      expect(ast.deconstruct_keys([:children, :type, :value])).to eq(hash.slice(:children, :type))
+      expect(ast.deconstruct_keys(nil)).to eq(hash)
+      expect(described_class.new(:root).to_h).to eq(type: :root, children: [])
+    end
+
+    it 'exports deeply nested nodes without consuming the Ruby call stack' do
+      tree = described_class.new(:id_selector, 'target')
+      8_000.times do
+        parent = described_class.new(:selector_list)
+        parent.add_child(tree)
+        tree = parent
+      end
+
+      expect(tree.deconstruct_keys([:type])).to eq(type: :selector_list)
+      hash = tree.to_h
+      8_000.times { hash = hash.fetch(:children).first }
+      expect(hash).to include(type: :id_selector, value: 'target')
+    end
   end
 
   describe '#each' do

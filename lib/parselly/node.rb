@@ -292,7 +292,7 @@ module Parselly
     end
 
     def id
-      ids.first
+      find { |node| node.type == :id_selector }&.value
     end
 
     def ids
@@ -406,18 +406,7 @@ module Parselly
     end
 
     def to_h
-      hash = {
-        type: type,
-        value: value,
-        raw_value: raw_value,
-        namespace: namespace,
-        quote: quote,
-        modifier: modifier,
-        prefix: prefix,
-        position: position,
-        children: children.map(&:to_h)
-      }
-      hash.delete_if { |key, val| key != :children && (val.nil? || val == {}) }
+      map_tree { |node, children| node_hash(node, children) }
     end
 
     def as_json(*)
@@ -425,10 +414,10 @@ module Parselly
     end
 
     def deconstruct_keys(keys)
-      hash = to_h
-      return hash if keys.nil?
+      return to_h if keys.nil?
 
-      keys.each_with_object({}) { |key, result| result[key] = hash[key] if hash.key?(key) }
+      hash = keys.include?(:children) ? to_h : node_hash(self, nil)
+      hash.slice(*keys)
     end
 
     def freeze_tree
@@ -464,6 +453,20 @@ module Parselly
     alias deep_dup dup_tree
 
     private
+
+    def node_hash(node, children)
+      {
+        type: node.type,
+        value: node.value,
+        raw_value: node.raw_value,
+        namespace: node.namespace,
+        quote: node.quote,
+        modifier: node.modifier,
+        prefix: node.prefix,
+        position: node.position&.empty? ? nil : node.position,
+        children: children
+      }.compact
+    end
 
     def map_tree
       results = []
