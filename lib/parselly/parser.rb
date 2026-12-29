@@ -697,6 +697,8 @@ def parse(input, tolerant: false, relative: false, nesting: false,
   lexer = Parselly::Lexer.new(input, max_tokens: max_tokens, compact_positions: true, nesting: nesting)
   @tokens = lexer.tokenize(tolerant: tolerant)
   preprocess_tokens!
+  # Racc consumes the pair immediately, but an override of next_token can retain it.
+  @token_pair = [nil, nil] if method(:next_token).owner == Parselly::Parser
   errors = [] if tolerant
   ast = tolerant ? parse_with_recovery(errors) : parse_from_tokens(@tokens)
   ast.freeze_tree if ast && freeze
@@ -706,7 +708,7 @@ rescue Parselly::ParseError => e
 
   Parselly::ParseResult.new(nil, [e.error])
 ensure
-  @tokens = @current_position = @completed_selectors = nil
+  @tokens = @current_position = @completed_selectors = @token_pair = nil
   # Racc keeps the last tree on different stacks in its native and Ruby runtimes.
   @vstack = @tstack = nil if defined?(@vstack)
   @racc_vstack = @racc_tstack = @racc_state = @racc_val = nil if defined?(@racc_vstack)
@@ -1024,7 +1026,11 @@ def next_token
   else
     value = token unless value.respond_to?(:position)
   end
-  [token.type, value]
+  return [token.type, value] unless @token_pair
+
+  @token_pair[0] = token.type
+  @token_pair[1] = value
+  @token_pair
 end
 
 def on_error(token_id, val, vstack)

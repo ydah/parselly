@@ -634,6 +634,18 @@ RSpec.describe Parselly::Parser do
   end
 
   describe 'resource limits' do
+    it 'keeps tokens captured by a parser subclass independent' do
+      tracing_parser = Class.new(described_class) do
+        attr_reader :tokens_read
+
+        def next_token
+          super.tap { |token| (@tokens_read ||= []) << token }
+        end
+      end.new
+      tracing_parser.parse('a.card')
+      expect(tracing_parser.tokens_read.map(&:first)).to eq([:IDENT, :DOT, :IDENT, false])
+    end
+
     it 'releases selector data between parses, including after syntax errors' do
       parser.parse('.previous-success')
       expect(Marshal.dump(parser)).not_to include('previous-success')
