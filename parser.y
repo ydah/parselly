@@ -28,7 +28,7 @@ rule
       {
         result = val[0]
         val[1].each do |combinator, right|
-          node = Node.new(:selector, nil, result.position, right.source_end_offset)
+          node = Node.new(:selector, nil, result, right.source_end_offset)
           node.add_child(result)
           node.add_child(combinator || descendant_node(result, right))
           node.add_child(right)
@@ -58,7 +58,7 @@ rule
     : simple_selector_head simple_selector_tail
       {
         last = val[1].last || val[0]
-        result = Node.new(:simple_selector_sequence, nil, val[0].position, last.source_end_offset)
+        result = Node.new(:simple_selector_sequence, nil, val[0], last.source_end_offset)
         result.add_child(val[0])
         val[1].each { |sel| result.add_child(sel) } unless val[1].empty?
       }
@@ -239,7 +239,7 @@ rule
   nth_of_value
     : an_plus_b OF selector_list
       {
-        result = Node.new(:nth_selector_argument, nil, val[0].position, val[2].source_end_offset)
+        result = Node.new(:nth_selector_argument, nil, val[0], val[2].source_end_offset)
         result.add_child(val[0])
         result.add_child(val[2])
       }
@@ -282,7 +282,7 @@ rule
       { result = val[0] }
     | explicit_combinator complex_selector
       {
-        result = Node.new(:selector, nil, val[0].position, val[1].source_end_offset)
+        result = Node.new(:selector, nil, val[0], val[1].source_end_offset)
         result.add_child(val[0])
         result.add_child(val[1])
       }
@@ -363,7 +363,7 @@ def recover_selector_list(separators, errors)
   end
   return if selectors.empty?
 
-  result = Node.new(:selector_list, nil, selectors.first.position, selectors.last.source_end_offset)
+  result = Node.new(:selector_list, nil, selectors.first, selectors.last.source_end_offset)
   selectors.each { |selector| result.add_child(selector) }
   result
 end
@@ -420,14 +420,14 @@ end
 
 def selector_list_node(first, rest)
   last = rest.empty? ? first : rest.last[1]
-  list = Node.new(:selector_list, nil, first.position, last.source_end_offset)
+  list = Node.new(:selector_list, nil, first, last.source_end_offset)
   list.add_child(first)
   rest.each { |pair| list.add_child(pair[1]) }
   list
 end
 
 def descendant_node(left, right)
-  Node.new(:descendant_combinator, ' ', right.position, right.source_start_offset,
+  Node.new(:descendant_combinator, ' ', right, right.source_start_offset,
            source_start_offset: left.source_end_offset)
 end
 

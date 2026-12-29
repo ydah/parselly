@@ -36,6 +36,19 @@ RSpec.describe Parselly::Node do
       expect(node.position).to eq({ line: 5, column: 6, offset: 7 })
     end
 
+    it 'copies an opening position from a node without sharing editable hashes' do
+      first = parser.parse('a.b').children.first
+      parent = described_class.new(:selector, nil, first, 8)
+      expect(parent.source_range).to eq(0...8)
+      expect(parent.position).to eq(first.position)
+      parent.position[:line] = 5
+      expect(first.position[:line]).to eq(1)
+
+      other = described_class.new(:selector, nil, parent, 12)
+      other.position[:line] = 9
+      expect(parent.position[:line]).to eq(5)
+    end
+
     it 'merges position overrides without changing the token' do
       token = Parselly::Lexer.new('div', compact_positions: true).tokenize.first
       node = described_class.new(:type_selector, 'div', token.position, line: 99, start_offset: 4, end_offset: 7)

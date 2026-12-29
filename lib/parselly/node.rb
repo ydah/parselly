@@ -134,6 +134,7 @@ module Parselly
       @modifier = modifier
       @prefix = prefix
 
+      position = position.token_position if position.is_a?(Node)
       if position.is_a?(TokenPosition) && line.nil? && column.nil? && offset.nil? &&
          start_line.nil? && start_column.nil? && start_offset.nil? &&
          end_line.nil? && end_column.nil? && end_offset.nil?
@@ -144,7 +145,7 @@ module Parselly
                     when TokenPosition then position.to_h
                     when Hash then position.dup
                     when nil then {}
-                    else raise ArgumentError, 'position must be a Hash'
+                    else raise ArgumentError, 'position must be a Hash or Node'
                     end
         @position[:line] = line unless line.nil?
         @position[:column] = column unless column.nil?
@@ -566,6 +567,10 @@ module Parselly
     alias deep_dup dup_tree
 
     protected
+
+    def token_position
+      @position
+    end
 
     def copy_source_range(node)
       @source_start_offset = node.source_start_offset
