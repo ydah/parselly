@@ -104,6 +104,7 @@ module Parselly
     OPERATOR_REGEX = Regexp.union(TOKENS.keys.sort_by(&:length).reverse).freeze
     WHITESPACE_REGEX = /[ \t\n\r\f]+/.freeze
     COMMENT_REGEX = %r{/\*[^*]*\*+(?:[^/*][^*]*\*+)*/}.freeze
+    IGNORED_REGEX = Regexp.union(WHITESPACE_REGEX, COMMENT_REGEX).freeze
     ESCAPE_SEQUENCE = /\\(?:[0-9a-fA-F]{1,6}[ \t\n\r\f]?|[^\n\r\f])/.freeze
     IDENTIFIER_REGEX = /
       (?:
@@ -140,42 +141,64 @@ module Parselly
         skip_ignored
         break if @scanner.eos?
 
-        start_position = current_position
-
-        if (value = @scanner.scan(IDENTIFIER_REGEX))
-          update_position(value)
-          @tokens << build_token(:IDENT, Identifier.new(unescape_css(value), value), start_position)
-        elsif (operator = @scanner.scan(OPERATOR_REGEX))
-          @column += operator.length
-          @tokens << build_token(TOKENS.fetch(operator), operator, start_position)
-        elsif (token = scan_string)
-          type, value = token
-          @tokens << build_token(type, value, start_position)
-        elsif (value = @scanner.scan(NUMBER_REGEX))
-          @column += value.length
-          @tokens << build_token(:NUMBER, value, start_position)
-        else
-          if @scanner.match?(%r{/\*})
-            message = 'Unterminated comment'
-            update_position(@scanner.rest) if tolerant
-            @scanner.terminate
-          else
-            message = "Unexpected character: #{@scanner.getch}"
-            @column += 1
-          end
-          raise_lexer_error(message, start_position) unless tolerant
-
-          @tokens << build_token(:INVALID, lexer_error(message, start_position), start_position)
-        end
+        @tokens << scan_token(tolerant)
       end
 
-      @tokens << build_token(false, nil, current_position)
+      @tokens << build_token(false, nil, @line, @column, original_offset(@scanner.pos))
       @tokens
-    rescue Encoding::CompatibilityError
-      raise_lexer_error('Incompatible input encoding', start_position)
     end
 
     private
+
+    def scan_token(tolerant)
+      line = @line
+      column = @column
+      offset = original_offset(@scanner.pos)
+
+      if (raw = @scanner.scan(IDENTIFIER_REGEX))
+        update_position(raw)
+        type = :IDENT
+        value = Identifier.new(unescape_css(raw), raw)
+      elsif (value = @scanner.scan(OPERATOR_REGEX))
+        @column += value.length
+        type = TOKENS.fetch(value)
+      elsif (quote = @scanner.scan(/["']/))
+        @column += 1
+        raw = @scanner.scan(STRING_CONTENT.fetch(quote))
+        update_position(raw)
+        type = :STRING
+        if @scanner.skip(/["']/)
+          @column += 1
+        elsif !@scanner.eos?
+          type = :BAD_STRING
+        end
+        value = TokenValue.new(value: unescape_css(raw), raw: raw, quote: quote)
+      elsif (value = @scanner.scan(NUMBER_REGEX))
+        @column += value.length
+        type = :NUMBER
+      else
+        type = :INVALID
+        value = scan_invalid(tolerant, { line: line, column: column, offset: offset })
+      end
+
+      build_token(type, value, line, column, offset)
+    rescue Encoding::CompatibilityError
+      raise_lexer_error('Incompatible input encoding', { line: line, column: column, offset: offset })
+    end
+
+    def scan_invalid(tolerant, position)
+      if @scanner.match?(%r{/\*})
+        message = 'Unterminated comment'
+        update_position(@scanner.rest) if tolerant
+        @scanner.terminate
+      else
+        message = "Unexpected character: #{@scanner.getch}"
+        @column += 1
+      end
+      raise_lexer_error(message, position) unless tolerant
+
+      lexer_error(message, position)
+    end
 
     def preprocess_input(input)
       return input.dup unless input.match?(/[\r\f\0]/)
@@ -199,27 +222,9 @@ module Parselly
     end
 
     def skip_ignored
-      while (text = @scanner.scan(WHITESPACE_REGEX) || @scanner.scan(COMMENT_REGEX))
+      while (text = @scanner.scan(IGNORED_REGEX))
         update_position(text)
       end
-    end
-
-    def scan_string
-      quote = @scanner.scan(/["']/)
-      return unless quote
-
-      @column += 1
-      raw = @scanner.scan(STRING_CONTENT.fetch(quote))
-      update_position(raw)
-      type = :STRING
-      if @scanner.peek(1) == quote
-        @scanner.getch
-        @column += 1
-      elsif !@scanner.eos?
-        type = :BAD_STRING
-      end
-
-      [type, TokenValue.new(value: unescape_css(raw), raw: raw, quote: quote)]
     end
 
     def update_position(text)
@@ -231,10 +236,6 @@ module Parselly
       end
     end
 
-    def current_position
-      { line: @line, column: @column, offset: original_offset(@scanner.pos) }
-    end
-
     def original_offset(offset)
       return offset unless @offset_changes
 
@@ -244,13 +245,12 @@ module Parselly
       offset + @offset_delta
     end
 
-    def build_token(type, value, position)
-      position[:start_line] = position[:line]
-      position[:start_column] = position[:column]
-      position[:start_offset] = position[:offset]
-      position[:end_line] = @line
-      position[:end_column] = @column
-      position[:end_offset] = original_offset(@scanner.pos)
+    def build_token(type, value, line, column, offset)
+      position = {
+        line: line, column: column, offset: offset,
+        start_line: line, start_column: column, start_offset: offset,
+        end_line: @line, end_column: @column, end_offset: original_offset(@scanner.pos)
+      }
 
       if @max_tokens && @tokens.size >= @max_tokens
         message = "Input exceeds max_tokens #{@max_tokens}"
