@@ -488,6 +488,14 @@ RSpec.describe Parselly::Parser do
   end
 
   describe 'resource limits' do
+    it 'releases selector data between parses, including after syntax errors' do
+      parser.parse('.previous-success')
+      expect(Marshal.dump(parser)).not_to include('previous-success')
+      expect { parser.parse('.previous-error >') }.to raise_error(Parselly::SyntaxError)
+      expect(Marshal.dump(parser)).not_to include('previous-error')
+      expect(parser.parse('.next').classes).to eq(['next'])
+    end
+
     it 'supports max length and max token limits' do
       expect { parser.parse('div', max_length: 2) }.to raise_error(Parselly::ParseError)
       expect { parser.parse('div.class', max_tokens: 2) }.to raise_error(Parselly::ParseError)

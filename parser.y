@@ -325,7 +325,10 @@ rescue Parselly::ParseError => e
 
   Parselly::ParseResult.new(nil, [e.error])
 ensure
-  @tokens = nil
+  @tokens = @current_position = nil
+  # Racc keeps the last tree on different stacks in its native and Ruby runtimes.
+  @vstack = @tstack = nil if defined?(@vstack)
+  @racc_vstack = @racc_tstack = @racc_state = @racc_val = nil if defined?(@racc_vstack)
 end
 
 def parse_with_recovery(errors)
