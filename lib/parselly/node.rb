@@ -32,66 +32,88 @@ module Parselly
       end
 
       def <<(node)
+        return super if frozen? || !@owner
         return self if node.nil?
 
-        @owner.__send__(:adopt_child, node)
-        super(node)
+        validate_child!(node)
         @owner.__send__(:invalidate_cache)
+        super
+        node.parent.remove_child(node) if node.parent
+        node.instance_variable_set(:@parent, @owner)
         self
       end
 
       def push(*nodes)
-        nodes.each { |node| self << node }
+        return self << nodes.first if nodes.size == 1
+
+        replace(self + nodes)
+      end
+      alias append push
+
+      def replace(nodes)
+        return super if frozen? || !@owner
+
+        nodes = nodes.to_a
+        raise ArgumentError, 'duplicate child' if nodes.uniq.size != nodes.size
+
+        added = nodes - self
+        removed = self - nodes
+        added.each { |node| validate_child!(node) }
+        raise FrozenError, 'cannot detach a frozen child' if removed.any?(&:frozen?)
+
+        @owner.__send__(:invalidate_cache)
+        super(nodes)
+        removed.each { |node| node.instance_variable_set(:@parent, nil) }
+        added.group_by(&:parent).each do |parent, moving|
+          parent.children.replace(parent.children - moving) if parent
+        end
+        added.each { |node| node.instance_variable_set(:@parent, @owner) }
         self
       end
 
-      def concat(nodes)
-        nodes.each { |node| self << node }
-        self
-      end
+      # Array mutators bypass << and []=. Validate their result before moving any child.
+      %i[
+        []= concat unshift prepend insert pop shift clear delete delete_at slice!
+        delete_if keep_if reject! select! filter! map! collect! fill compact! flatten! uniq!
+        reverse! rotate! shuffle! sort! sort_by!
+      ].each do |operation|
+        define_method(operation) do |*args, **options, &block|
+          return super(*args, **options, &block) if frozen? || !@owner
 
-      def []=(index, node)
-        old_node = self[index]
-        @owner.__send__(:detach_child, old_node) if old_node
-        @owner.__send__(:adopt_child, node)
-        super
-        @owner.__send__(:invalidate_cache)
-        node
-      end
+          updated = to_a
+          result = updated.public_send(operation, *args, **options, &block)
+          return enum_for(operation) if args.empty? && result.is_a?(Enumerator)
 
-      def insert(index, *nodes)
-        nodes.each { |node| @owner.__send__(:adopt_child, node) }
-        result = super
-        @owner.__send__(:invalidate_cache)
-        result
-      end
-
-      def delete_at(index)
-        node = super
-        @owner.__send__(:detach_child, node) if node
-        @owner.__send__(:invalidate_cache)
-        node
-      end
-
-      def delete(node)
-        deleted = super
-        @owner.__send__(:detach_child, deleted) if deleted
-        @owner.__send__(:invalidate_cache) if deleted
-        deleted
-      end
-
-      def clear
-        each { |node| @owner.__send__(:detach_child, node) }
-        result = super
-        @owner.__send__(:invalidate_cache)
-        result
+          replace(updated) unless updated == self
+          result.equal?(updated) ? self : result
+        end
       end
 
       private
+
+      def initialize_copy(other)
+        super
+        @owner = nil
+      end
+
+      def validate_child!(node)
+        raise ArgumentError, 'child must be a Parselly::Node' unless node.is_a?(Node)
+        raise ArgumentError, 'duplicate child' if node.parent.equal?(@owner)
+        if node.frozen? || (node.parent && (node.parent.children.frozen? || node.ancestors.any?(&:frozen?)))
+          raise FrozenError, 'cannot move a frozen child'
+        end
+
+        ancestor = @owner
+        while ancestor
+          raise ArgumentError, 'child would create a cycle' if ancestor.equal?(node)
+
+          ancestor = ancestor.parent
+        end
+      end
     end
 
-    attr_accessor :type, :value, :raw_value, :parent, :position, :namespace, :quote, :modifier, :prefix
-    attr_reader :children
+    attr_accessor :type, :value, :raw_value, :position, :namespace, :quote, :modifier, :prefix
+    attr_reader :children, :parent
 
     def initialize(type, value = nil, position = {}, raw_value: nil, line: nil, column: nil, offset: nil,
                    start_line: nil, start_column: nil, start_offset: nil,
@@ -125,8 +147,20 @@ module Parselly
     end
 
     def children=(nodes)
-      @children.clear
-      Array(nodes).each { |node| add_child(node) }
+      @children.replace(Array(nodes))
+    end
+
+    def parent=(node)
+      return node if node.equal?(parent)
+
+      if node.nil?
+        parent.remove_child(self)
+      else
+        raise ArgumentError, 'parent must be a Parselly::Node' unless node.is_a?(Node)
+
+        node.add_child(self)
+      end
+      node
     end
 
     def add_child(node)
@@ -439,7 +473,7 @@ module Parselly
           modifier: node.modifier.dup,
           prefix: node.prefix.dup
         )
-        duplicate.children.concat(children)
+        children.each { |child| duplicate.add_child(child) }
         duplicate
       end
     end
@@ -524,17 +558,6 @@ module Parselly
         results << yield(node, children)
       end
       results.first
-    end
-
-    def adopt_child(node)
-      raise ArgumentError, 'child must be a Parselly::Node' unless node.is_a?(Node)
-
-      node.parent.remove_child(node) if node.parent && node.parent != self
-      node.parent = self
-    end
-
-    def detach_child(node)
-      node.parent = nil if node&.parent == self
     end
 
     def invalidate_cache

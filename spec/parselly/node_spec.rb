@@ -684,6 +684,102 @@ RSpec.describe Parselly::Node do
     end
 
     describe 'mutation helpers' do
+      it 'updates parent links and ancestor caches after array edits' do
+        ast = parser.parse('.a.b')
+        sequence = ast.children.first
+        children = sequence.children
+        first, last = children
+        expect(ast.descendants).to eq([sequence, first, last])
+
+        children.reverse!
+        expect(ast.descendants).to eq([sequence, last, first])
+        expect(children.shift.parent).to be_nil
+        expect(children.pop.parent).to be_nil
+        expect(ast.descendants).to eq([sequence])
+
+        children.append(last).prepend(first)
+        expect(children.map(&:parent)).to eq([sequence, sequence])
+        expect(ast.descendants).to eq([sequence, first, last])
+        children.delete_if.each { |child| child == first }
+        expect(first.parent).to be_nil
+        expect(ast.descendants).to eq([sequence, last])
+      end
+
+      it 'moves a live child list without skipping nodes or dropping a self-assignment' do
+        source = parser.parse('.a.b.c').children.first
+        target = parser.parse('.x').children.first
+        removed = target.children.first
+        source.descendants
+        target.descendants
+
+        target.children = source.children
+        target.children = target.children
+        expect(removed.parent).to be_nil
+        expect(source.descendants).to be_empty
+        expect(target.descendants.map(&:value)).to eq(%w[a b c])
+        expect(target.children).to all(have_attributes(parent: target))
+      end
+
+      it 'validates every replacement before detaching any children' do
+        source = parser.parse('.a')
+        target = parser.parse('.b')
+        incoming = source.children.first
+        existing = target.children.first
+
+        expect { target.replace_child(0, 'invalid') }.to raise_error(ArgumentError)
+        expect { target.children.replace([incoming, nil]) }.to raise_error(ArgumentError)
+        expect { target.children << existing }.to raise_error(ArgumentError)
+        expect(source.children).to eq([incoming])
+        expect(incoming.parent).to equal(source)
+        expect(target.children).to eq([existing])
+        expect(existing.parent).to equal(target)
+      end
+
+      it 'does not steal children when an insertion fails' do
+        source = parser.parse('.a')
+        incoming = source.children.first
+        [parser.parse('.b', freeze: true), parser.parse('.b').freeze].each do |target|
+          expect { target.add_child(incoming) }.to raise_error(FrozenError)
+          expect(source.children).to eq([incoming])
+          expect(incoming.parent).to equal(source)
+          expect(target.to_selector).to eq('.b')
+        end
+      end
+
+      it 'treats a copied child list as an independent array' do
+        ast = parser.parse('.a.b')
+        items = ast.children.dup
+        sequence = items.pop
+        expect(sequence.parent).to equal(ast)
+        expect(ast.children).to eq([sequence])
+      end
+
+      it 'rejects self-links and ancestor cycles before changing either tree' do
+        ast = parser.parse('.a')
+        sequence = ast.children.first
+        expect { ast.add_child(ast) }.to raise_error(ArgumentError)
+        expect { sequence.add_child(ast) }.to raise_error(ArgumentError)
+        expect(ast.parent).to be_nil
+        expect(sequence.parent).to equal(ast)
+        expect(ast.to_selector).to eq('.a')
+      end
+
+      it 'keeps the child lists in sync when assigning parent directly' do
+        left = parser.parse('.a.b').children.first
+        right = parser.parse('.c').children.first
+        child = left.children.last
+        left.descendants
+        right.descendants
+        child.parent = right
+        expect(left.descendants.map(&:value)).to eq(['a'])
+        expect(right.descendants.map(&:value)).to eq(%w[c b])
+        expect { right.parent = child }.to raise_error(ArgumentError)
+        expect { child.parent = 'bad' }.to raise_error(ArgumentError)
+        child.parent = nil
+        expect(right.to_selector).to eq('.c')
+        expect(child.parent).to be_nil
+      end
+
       it 'protects the contents and source positions of a frozen tree' do
         ast = parser.parse('svg|a.item[data-state="on" i]', freeze: true)
         expect { ast.classes.first << 's' }.to raise_error(FrozenError)
