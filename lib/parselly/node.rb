@@ -53,7 +53,7 @@ module Parselly
       def replace(nodes)
         return super if frozen? || !@owner
 
-        nodes = nodes.to_a
+        nodes = [].replace(nodes)
         raise ArgumentError, 'duplicate child' if nodes.uniq.size != nodes.size
 
         added = nodes - self
@@ -527,6 +527,15 @@ module Parselly
     end
 
     private
+
+    def initialize_copy(other)
+      super
+      @parent = nil
+      @descendants_cache = nil
+      @position = other.position.dup
+      @children = ChildList.new(self)
+      other.children.each { |child| add_child(child.dup_tree) }
+    end
 
     def push_selector_list(stack)
       index = children.length

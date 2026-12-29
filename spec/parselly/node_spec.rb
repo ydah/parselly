@@ -754,6 +754,26 @@ RSpec.describe Parselly::Node do
         expect(ast.children).to eq([sequence])
       end
 
+      it 'rejects non-array replacements before changing the tree' do
+        ast = parser.parse('a.b, #c')
+        expect { ast.children.replace(nil) }.to raise_error(TypeError)
+        expect { ast.children.replace(ast.children.last) }.to raise_error(TypeError)
+        expect(ast.to_selector).to eq('a.b, #c')
+        expect(ast.children).to all(have_attributes(parent: ast))
+      end
+
+      it 'gives duplicated nodes their own children and parent links' do
+        ast = parser.parse('.item')
+        sequence = ast.children.first
+        sequence.descendants
+        copy = sequence.dup
+        expect(copy.parent).to be_nil
+        expect(copy.children.first.parent).to equal(copy)
+        expect(copy.descendants).to eq(copy.children)
+        copy.children.clear
+        expect(ast.to_selector).to eq('.item')
+      end
+
       it 'rejects self-links and ancestor cycles before changing either tree' do
         ast = parser.parse('.a')
         sequence = ast.children.first
