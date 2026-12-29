@@ -391,6 +391,22 @@ RSpec.describe Parselly::Parser do
       expect(keyword_argument.children.first.value).to eq('even')
     end
 
+    it 'allows a selector immediately after a distinct of token' do
+      ['.card', '#main', '[hidden]', ':not(.skip)', '*', '|a'].each do |filter|
+        source = ":nth-last-child(2n+1 OF#{filter})"
+        ast = parser.parse(source)
+        expected = parser.parse(":nth-last-child(2n+1 of #{filter})")
+        expect(ast.to_selector).to eq(expected.to_selector)
+        expect(ast.specificity).to eq(expected.specificity)
+        selectors = ast.find_all(:nth_selector_argument).first.children.last
+        expect(source.byteslice(selectors.source_range)).to eq(filter)
+      end
+
+      expect(parser.parse(':nth-child(3 of.card)').classes).to eq(['card'])
+      expect { parser.parse(':nth-child(3of.card)') }.to raise_error(Parselly::SyntaxError)
+      expect { parser.parse(':nth-child(3 offset)') }.to raise_error(Parselly::SyntaxError)
+    end
+
     it 'normalizes signed indices and whitespace around the offset' do
       ['+n', '-2', '+3', '+2n + 1', 'n- 2', '2n- 1', '-n- 2', '+N- 3', '-2N - 4'].each do |formula|
         normalized = formula.delete(' ')

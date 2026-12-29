@@ -633,7 +633,7 @@ def preprocess_tokens!
       elsif nth_name && previous.type == :LPAREN
         token.type = :NTH_IDENT
       elsif nth_name && token.value.to_s.casecmp?('of') && %w[nth-child nth-last-child].include?(nth_name) &&
-            token_gap?(previous, token) && token_gap?(token, @tokens[index + 1])
+            token_gap?(previous, token)
         token.type = :OF
         nth_name = nil
       end
