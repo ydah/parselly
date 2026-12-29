@@ -291,6 +291,33 @@ RSpec.describe Parselly::Parser do
       expect { parser.parse(':not(> .item)') }.to raise_error(Parselly::SyntaxError)
     end
 
+    it 'points to the disallowed selector inside a list function' do
+      source = 'a:is(.ok, > b), 例:has(:not(:HAS(.x))), .ok, :has(> b::before)'
+      result = parser.parse(source, tolerant: true)
+      expect(result.ast.to_selector).to eq('.ok')
+      expect(result.errors.map { |e| e[:offset] })
+        .to eq(['>', ':HAS', '::before'].map { |token| source.b.index(token) })
+      [':has(:has(a))', ':has(:after)', ':has(::part(icon))'].each do |selector|
+        expect { parser.parse(selector) }.to raise_error(Parselly::SyntaxError), selector
+      end
+      valid = 'a:has(> :is(.x, #y)):has(+ b)::after'
+      expect(parser.parse(valid).to_selector).to eq(valid)
+    end
+
+    it 'requires one compound selector in shadow host and slotted functions' do
+      [':host', ':HOST-context', '::slotted'].each do |name|
+        ['3', '"x"', '> a', 'a b', '.x, .y', '::before', 'span:after'].each do |argument|
+          selector = "#{name}(#{argument})"
+          expect { parser.parse(selector) }.to raise_error(Parselly::SyntaxError, /invalid argument/), selector
+        end
+        selector = "#{name}(a:is(.a, #b))"
+        expect(parser.parse(selector).to_selector).to eq(selector)
+      end
+      expect(parser.parse(':host, ::host(> a), :slotted(+ b)').type_names).to eq(%w[a b])
+      result = parser.parse(':host(.x, .y), ::slotted(a::before)', tolerant: true)
+      expect(result.errors.map { |e| e[:offset] }).to eq([10, 26])
+    end
+
     it 'handles known pseudo names case-insensitively' do
       expect { parser.parse(':IS(> .item)') }.to raise_error(Parselly::SyntaxError)
       expect(parser.parse(':WHERE(.item)').specificity).to eq([0, 0, 0])

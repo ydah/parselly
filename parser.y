@@ -296,6 +296,7 @@ rule
       {
         fn = Node.new(:pseudo_element_function, val[2].value, val[0].position, raw_value: val[2].raw, prefix: '::')
         fn.add_child(val[4])
+        validate_compound_argument!(fn) if pseudo_name(fn.value) == 'slotted'
         result = fn
       }
     | COLON COLON PART LPAREN IDENT (DESCENDANT IDENT)* RPAREN
@@ -383,8 +384,6 @@ SIGNIFICANT_SPACE_BEFORE = Set[:IDENT, :STAR, :DOT, :HASH, :LBRACKET, :COLON, :P
 SIGNIFICANT_SPACE_AFTER = (CAN_END_COMPOUND | [:DOT, :HASH, :COLON, :PIPE, :LANG, :IDENT_FUNCTION, :PART]).freeze
 NTH_PSEUDO_NAMES = Set['nth-child', 'nth-last-child', 'nth-of-type', 'nth-last-of-type', 'nth-col', 'nth-last-col'].freeze
 AN_PLUS_B_REGEX = /\A(?:even|odd|[+-]?(?:\d*n(?:[+-]\d+)?|\d+))\z/i.freeze
-SELECTOR_LIST_PSEUDO_NAMES = Set['is', 'where', 'not'].freeze
-RELATIVE_SELECTOR_LIST_PSEUDO_NAMES = Set['has'].freeze
 LEGACY_PSEUDO_ELEMENT_NAMES = Set['before', 'after', 'first-line', 'first-letter'].freeze
 ATTRIBUTE_MODIFIERS = Set['i', 's'].freeze
 
@@ -589,50 +588,51 @@ end
 
 def validate_pseudo_function!(node)
   name = pseudo_name(node.value)
-  validate_nth_pseudo!(node) if NTH_PSEUDO_NAMES.include?(name)
-  validate_selector_list_pseudo!(node) if SELECTOR_LIST_PSEUDO_NAMES.include?(name)
-  validate_relative_selector_list_pseudo!(node) if RELATIVE_SELECTOR_LIST_PSEUDO_NAMES.include?(name)
+  argument = node.children.first
+  case name
+  when 'is', 'where', 'not', 'has'
+    invalid_argument!(node, argument) unless argument.selector_list?
+    if name == 'has'
+      argument.each do |child|
+        if pseudo_element?(child) || (child.type == :pseudo_function && pseudo_name(child.value) == 'has')
+          invalid_argument!(node, child)
+        end
+      end
+    else
+      argument.children.each do |selector|
+        invalid_argument!(node, selector) if relative_selector?(selector)
+      end
+    end
+  when 'host', 'host-context'
+    validate_compound_argument!(node)
+  else
+    return unless NTH_PSEUDO_NAMES.include?(name)
+
+    index = argument.type == :nth_selector_argument ? argument.children.first : argument
+    invalid_argument!(node, index) unless index.type == :an_plus_b && AN_PLUS_B_REGEX.match?(index.value)
+  end
 end
 
-def validate_nth_pseudo!(node)
-  child = node.children.first
-  index = child&.type == :nth_selector_argument ? child.children.first : child
-  return if index&.type == :an_plus_b && AN_PLUS_B_REGEX.match?(index.value)
-
-  raise Parselly::SyntaxError, parse_error(
-    "Parse error: invalid argument for :#{node.value}()",
-    child&.position || node.position
-  )
+def invalid_argument!(node, argument)
+  raise_syntax_error("Parse error: invalid argument for #{node.prefix}#{node.value}()", argument.position)
 end
 
-def validate_selector_list_pseudo!(node)
-  child = node.children.first
-  return if child&.type == :selector_list && !relative_selector_list?(child)
-
-  raise Parselly::SyntaxError, parse_error(
-    "Parse error: invalid argument for :#{node.value}()",
-    child&.position || node.position
-  )
-end
-
-def validate_relative_selector_list_pseudo!(node)
-  child = node.children.first
-  return if child&.type == :selector_list
-
-  raise Parselly::SyntaxError, parse_error(
-    "Parse error: invalid argument for :#{node.value}()",
-    child&.position || node.position
-  )
-end
-
-def relative_selector_list?(node)
-  node.type == :selector_list &&
-    node.children.any? { |child| relative_selector?(child) }
+def pseudo_element?(node)
+  node.type == :pseudo_element || node.type == :pseudo_element_function
 end
 
 def relative_selector?(node)
-  node.type == :selector && node.children.first &&
-    node.children.first.type.to_s.end_with?('_combinator')
+  node.type == :selector && Node::COMBINATOR_TYPES.key?(node.children.first.type)
+end
+
+def validate_compound_argument!(node)
+  argument = node.children.first
+  invalid_argument!(node, argument) unless argument.selector_list?
+  invalid_argument!(node, argument.children[1]) if argument.children.size > 1
+
+  sequence = argument.children.first
+  invalid_argument!(node, sequence) unless sequence.type == :simple_selector_sequence
+  sequence.children.each { |child| invalid_argument!(node, child) if pseudo_element?(child) }
 end
 
 def validate_max_depth!(node)

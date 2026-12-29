@@ -660,15 +660,13 @@ SIGNIFICANT_SPACE_BEFORE = Set[:IDENT, :STAR, :DOT, :HASH, :LBRACKET, :COLON, :P
 SIGNIFICANT_SPACE_AFTER = (CAN_END_COMPOUND | [:DOT, :HASH, :COLON, :PIPE, :LANG, :IDENT_FUNCTION, :PART]).freeze
 NTH_PSEUDO_NAMES = Set['nth-child', 'nth-last-child', 'nth-of-type', 'nth-last-of-type', 'nth-col', 'nth-last-col'].freeze
 AN_PLUS_B_REGEX = /\A(?:even|odd|[+-]?(?:\d*n(?:[+-]\d+)?|\d+))\z/i.freeze
-SELECTOR_LIST_PSEUDO_NAMES = Set['is', 'where', 'not'].freeze
-RELATIVE_SELECTOR_LIST_PSEUDO_NAMES = Set['has'].freeze
 LEGACY_PSEUDO_ELEMENT_NAMES = Set['before', 'after', 'first-line', 'first-letter'].freeze
 ATTRIBUTE_MODIFIERS = Set['i', 's'].freeze
 
 module Parselly
   class Parser < Racc::Parser
 
-module_eval(<<'...end parser.y/module_eval...', 'parser.y', 392)
+module_eval(<<'...end parser.y/module_eval...', 'parser.y', 391)
 def parse(input, tolerant: false, relative: false, max_length: nil, max_tokens: nil, max_depth: nil, freeze: false)
   @relative = relative
   @max_depth = max_depth
@@ -869,50 +867,51 @@ end
 
 def validate_pseudo_function!(node)
   name = pseudo_name(node.value)
-  validate_nth_pseudo!(node) if NTH_PSEUDO_NAMES.include?(name)
-  validate_selector_list_pseudo!(node) if SELECTOR_LIST_PSEUDO_NAMES.include?(name)
-  validate_relative_selector_list_pseudo!(node) if RELATIVE_SELECTOR_LIST_PSEUDO_NAMES.include?(name)
+  argument = node.children.first
+  case name
+  when 'is', 'where', 'not', 'has'
+    invalid_argument!(node, argument) unless argument.selector_list?
+    if name == 'has'
+      argument.each do |child|
+        if pseudo_element?(child) || (child.type == :pseudo_function && pseudo_name(child.value) == 'has')
+          invalid_argument!(node, child)
+        end
+      end
+    else
+      argument.children.each do |selector|
+        invalid_argument!(node, selector) if relative_selector?(selector)
+      end
+    end
+  when 'host', 'host-context'
+    validate_compound_argument!(node)
+  else
+    return unless NTH_PSEUDO_NAMES.include?(name)
+
+    index = argument.type == :nth_selector_argument ? argument.children.first : argument
+    invalid_argument!(node, index) unless index.type == :an_plus_b && AN_PLUS_B_REGEX.match?(index.value)
+  end
 end
 
-def validate_nth_pseudo!(node)
-  child = node.children.first
-  index = child&.type == :nth_selector_argument ? child.children.first : child
-  return if index&.type == :an_plus_b && AN_PLUS_B_REGEX.match?(index.value)
-
-  raise Parselly::SyntaxError, parse_error(
-    "Parse error: invalid argument for :#{node.value}()",
-    child&.position || node.position
-  )
+def invalid_argument!(node, argument)
+  raise_syntax_error("Parse error: invalid argument for #{node.prefix}#{node.value}()", argument.position)
 end
 
-def validate_selector_list_pseudo!(node)
-  child = node.children.first
-  return if child&.type == :selector_list && !relative_selector_list?(child)
-
-  raise Parselly::SyntaxError, parse_error(
-    "Parse error: invalid argument for :#{node.value}()",
-    child&.position || node.position
-  )
-end
-
-def validate_relative_selector_list_pseudo!(node)
-  child = node.children.first
-  return if child&.type == :selector_list
-
-  raise Parselly::SyntaxError, parse_error(
-    "Parse error: invalid argument for :#{node.value}()",
-    child&.position || node.position
-  )
-end
-
-def relative_selector_list?(node)
-  node.type == :selector_list &&
-    node.children.any? { |child| relative_selector?(child) }
+def pseudo_element?(node)
+  node.type == :pseudo_element || node.type == :pseudo_element_function
 end
 
 def relative_selector?(node)
-  node.type == :selector && node.children.first &&
-    node.children.first.type.to_s.end_with?('_combinator')
+  node.type == :selector && Node::COMBINATOR_TYPES.key?(node.children.first.type)
+end
+
+def validate_compound_argument!(node)
+  argument = node.children.first
+  invalid_argument!(node, argument) unless argument.selector_list?
+  invalid_argument!(node, argument.children[1]) if argument.children.size > 1
+
+  sequence = argument.children.first
+  invalid_argument!(node, sequence) unless sequence.type == :simple_selector_sequence
+  sequence.children.each { |child| invalid_argument!(node, child) if pseudo_element?(child) }
 end
 
 def validate_max_depth!(node)
@@ -1845,21 +1844,21 @@ module_eval(<<'.,.,', 'parser.y', 281)
 
 # reduce 62 omitted
 
-module_eval(<<'.,.,', 'parser.y', 307)
+module_eval(<<'.,.,', 'parser.y', 308)
   def _reduce_63(val, _values, result)
     result = val
     result
   end
 .,.,
 
-module_eval(<<'.,.,', 'parser.y', 307)
+module_eval(<<'.,.,', 'parser.y', 308)
   def _reduce_64(val, _values, result)
     result = val[1] ? val[1].unshift(val[0]) : val
     result
   end
 .,.,
 
-module_eval(<<'.,.,', 'parser.y', 307)
+module_eval(<<'.,.,', 'parser.y', 308)
   def _reduce_65(val, _values, result)
     result = val[1] ? val[1].unshift(val[0]) : val
     result
@@ -1877,13 +1876,14 @@ module_eval(<<'.,.,', 'parser.y', 296)
   def _reduce_67(val, _values, result)
             fn = Node.new(:pseudo_element_function, val[2].value, val[0].position, raw_value: val[2].raw, prefix: '::')
         fn.add_child(val[4])
+        validate_compound_argument!(fn) if pseudo_name(fn.value) == 'slotted'
         result = fn
 
     result
   end
 .,.,
 
-module_eval(<<'.,.,', 'parser.y', 302)
+module_eval(<<'.,.,', 'parser.y', 303)
   def _reduce_68(val, _values, result)
             result = Node.new(:pseudo_element_function, val[2].value, val[0].position, raw_value: val[2].raw, prefix: '::')
         result.add_child(argument_node(val[4]))
@@ -1893,35 +1893,35 @@ module_eval(<<'.,.,', 'parser.y', 302)
   end
 .,.,
 
-module_eval(<<'.,.,', 'parser.y', 310)
+module_eval(<<'.,.,', 'parser.y', 311)
   def _reduce_69(val, _values, result)
      result = val[0]
     result
   end
 .,.,
 
-module_eval(<<'.,.,', 'parser.y', 312)
+module_eval(<<'.,.,', 'parser.y', 313)
   def _reduce_70(val, _values, result)
      result = argument_node(val[0])
     result
   end
 .,.,
 
-module_eval(<<'.,.,', 'parser.y', 314)
+module_eval(<<'.,.,', 'parser.y', 315)
   def _reduce_71(val, _values, result)
      result = val[0]
     result
   end
 .,.,
 
-module_eval(<<'.,.,', 'parser.y', 316)
+module_eval(<<'.,.,', 'parser.y', 317)
   def _reduce_72(val, _values, result)
      result = val[0]
     result
   end
 .,.,
 
-module_eval(<<'.,.,', 'parser.y', 322)
+module_eval(<<'.,.,', 'parser.y', 323)
   def _reduce_73(val, _values, result)
             result = Node.new(:nth_selector_argument, nil, val[0].position)
         result.add_child(val[0])
@@ -1935,91 +1935,91 @@ module_eval(<<'.,.,', 'parser.y', 322)
 
 # reduce 75 omitted
 
-module_eval(<<'.,.,', 'parser.y', 330)
+module_eval(<<'.,.,', 'parser.y', 331)
   def _reduce_76(val, _values, result)
      result = Node.new(:an_plus_b, val[0].join, val[0].first.position)
     result
   end
 .,.,
 
-module_eval(<<'.,.,', 'parser.y', 332)
+module_eval(<<'.,.,', 'parser.y', 333)
   def _reduce_77(val, _values, result)
      result = Node.new(:an_plus_b, val.join, val[0].first.position)
     result
   end
 .,.,
 
-module_eval(<<'.,.,', 'parser.y', 334)
+module_eval(<<'.,.,', 'parser.y', 335)
   def _reduce_78(val, _values, result)
      result = Node.new(:an_plus_b, val.join, val[0].position)
     result
   end
 .,.,
 
-module_eval(<<'.,.,', 'parser.y', 336)
+module_eval(<<'.,.,', 'parser.y', 337)
   def _reduce_79(val, _values, result)
      result = Node.new(:an_plus_b, val.join, val[0].position)
     result
   end
 .,.,
 
-module_eval(<<'.,.,', 'parser.y', 338)
+module_eval(<<'.,.,', 'parser.y', 339)
   def _reduce_80(val, _values, result)
      result = Node.new(:an_plus_b, val.join, val[0].position)
     result
   end
 .,.,
 
-module_eval(<<'.,.,', 'parser.y', 343)
+module_eval(<<'.,.,', 'parser.y', 344)
   def _reduce_81(val, _values, result)
      result = val
     result
   end
 .,.,
 
-module_eval(<<'.,.,', 'parser.y', 345)
+module_eval(<<'.,.,', 'parser.y', 346)
   def _reduce_82(val, _values, result)
      result = val
     result
   end
 .,.,
 
-module_eval(<<'.,.,', 'parser.y', 350)
+module_eval(<<'.,.,', 'parser.y', 351)
   def _reduce_83(val, _values, result)
      result = val
     result
   end
 .,.,
 
-module_eval(<<'.,.,', 'parser.y', 352)
+module_eval(<<'.,.,', 'parser.y', 353)
   def _reduce_84(val, _values, result)
      result = val
     result
   end
 .,.,
 
-module_eval(<<'.,.,', 'parser.y', 363)
+module_eval(<<'.,.,', 'parser.y', 364)
   def _reduce_85(val, _values, result)
     result = val
     result
   end
 .,.,
 
-module_eval(<<'.,.,', 'parser.y', 363)
+module_eval(<<'.,.,', 'parser.y', 364)
   def _reduce_86(val, _values, result)
     result = val[1] ? val[1].unshift(val[0]) : val
     result
   end
 .,.,
 
-module_eval(<<'.,.,', 'parser.y', 363)
+module_eval(<<'.,.,', 'parser.y', 364)
   def _reduce_87(val, _values, result)
     result = val[1] ? val[1].unshift(val[0]) : val
     result
   end
 .,.,
 
-module_eval(<<'.,.,', 'parser.y', 358)
+module_eval(<<'.,.,', 'parser.y', 359)
   def _reduce_88(val, _values, result)
             result = Node.new(:selector_list, nil, val[0].position)
         result.add_child(val[0])
@@ -2029,14 +2029,14 @@ module_eval(<<'.,.,', 'parser.y', 358)
   end
 .,.,
 
-module_eval(<<'.,.,', 'parser.y', 366)
+module_eval(<<'.,.,', 'parser.y', 367)
   def _reduce_89(val, _values, result)
      result = val[0]
     result
   end
 .,.,
 
-module_eval(<<'.,.,', 'parser.y', 369)
+module_eval(<<'.,.,', 'parser.y', 370)
   def _reduce_90(val, _values, result)
             result = Node.new(:selector, nil, val[0].position)
         result.add_child(val[0])
