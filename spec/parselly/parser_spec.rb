@@ -296,6 +296,20 @@ RSpec.describe Parselly::Parser do
     it 'supports max depth limits' do
       expect { parser.parse('div > span', max_depth: 2) }.to raise_error(Parselly::ParseError)
     end
+
+    it 'never returns a tree over max_depth during recovery' do
+      result = parser.parse('div > span', max_depth: 3, tolerant: true)
+      expect(result.ast).to be_nil
+      expect(result.first_error[:message]).to include('max_depth 3')
+      list = parser.parse('a, div > span, b', max_depth: 3, tolerant: true)
+      expect(list.ast.to_selector).to eq('a, b')
+    end
+
+    it 'validates deeply nested functions without overflowing the stack' do
+      source = ':is(' * 2_000 + '.item' + ')' * 2_000
+      expect { parser.parse(source, max_depth: 20) }.to raise_error(Parselly::ParseError, /max_depth/)
+      expect(parser.parse(source, freeze: true).classes).to eq(['item'])
+    end
   end
 
   describe 'parse options' do

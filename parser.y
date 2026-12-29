@@ -262,6 +262,7 @@ rule
       {
         fn = Node.new(:pseudo_function, token_value(val[1]), token_position(val[0]), raw_value: token_raw(val[1]), prefix: ':')
         fn.add_child(val[3])
+        validate_pseudo_function!(fn)
         result = fn
       }
     ;
@@ -363,7 +364,6 @@ ATTRIBUTE_MODIFIERS = Set['i', 's'].freeze
 def parse(input, tolerant: false, max_length: nil, max_tokens: nil, max_depth: nil, freeze: false)
   @errors = []
   @max_depth = max_depth
-  @freeze_tree = freeze
 
   unless input.is_a?(String)
     error = parse_error('Input must be a String', { line: 1, column: 1, offset: 0 })
@@ -390,39 +390,23 @@ def parse(input, tolerant: false, max_length: nil, max_tokens: nil, max_depth: n
   end
 
   preprocess_tokens!
-  @index = 0
-  @current_position = { line: 1, column: 1, offset: 0 }
-
-  if tolerant
-    ast = parse_with_recovery
-    ast = validate_or_recover_tolerant_ast(ast) if ast
-    ast.freeze_tree if ast && @freeze_tree
-    return Parselly::ParseResult.new(ast, @errors)
-  end
-
-  ast = do_parse
-  finalize_ast(ast)
-  ast.freeze_tree if @freeze_tree
-  ast
+  ast = tolerant ? parse_with_recovery : parse_from_tokens(@tokens)
+  ast.freeze_tree if ast && freeze
+  tolerant ? Parselly::ParseResult.new(ast, @errors) : ast
 end
 
 def parse_with_recovery
-  do_parse
+  parse_from_tokens(@tokens)
 rescue Parselly::ParseError, RuntimeError => e
   @errors << parse_error_from_exception(e)
   limit = @index - 1
-  parse_selector_list_recovery || parse_partial_ast(limit)
+  recovered = parse_selector_list_recovery
+  return recovered if recovered || !e.is_a?(Parselly::SyntaxError)
+
+  parse_partial_ast(limit)
 end
 
-def validate_or_recover_tolerant_ast(ast)
-  finalize_ast(ast)
-  ast
-rescue Parselly::ParseError => e
-  @errors << parse_error_from_exception(e)
-  parse_selector_list_recovery(validate: true) || ast
-end
-
-def parse_selector_list_recovery(validate: false)
+def parse_selector_list_recovery
   segments = [[]]
   depth = 0
   @tokens.each do |token|
@@ -450,7 +434,6 @@ def parse_selector_list_recovery(validate: false)
 
     begin
       parsed = parse_from_tokens(segment << @tokens.last)
-      finalize_ast(parsed) if validate
       result.add_child(parsed.children.first)
     rescue Parselly::ParseError, RuntimeError
       next
@@ -476,7 +459,9 @@ def parse_from_tokens(tokens)
   @tokens = tokens
   @index = 0
   @current_position = { line: 1, column: 1, offset: 0 }
-  do_parse
+  ast = do_parse
+  validate_max_depth!(ast) if @max_depth
+  ast
 ensure
   @tokens = original_tokens
 end
@@ -589,22 +574,11 @@ def token_gap?(current, next_tok)
   next_tok.position[:offset] > current.position[:end_offset]
 end
 
-def finalize_ast(node)
-  validate_known_pseudo_functions!(node)
-  validate_max_depth!(node) if @max_depth
-end
-
-def validate_known_pseudo_functions!(node)
-  return unless node.respond_to?(:children) && node.children
-
-  if node.type == :pseudo_function
-    name = pseudo_name(node.value)
-    validate_nth_pseudo!(node) if NTH_PSEUDO_NAMES.include?(name)
-    validate_selector_list_pseudo!(node) if SELECTOR_LIST_PSEUDO_NAMES.include?(name)
-    validate_relative_selector_list_pseudo!(node) if RELATIVE_SELECTOR_LIST_PSEUDO_NAMES.include?(name)
-  end
-
-  node.children.compact.each { |child| validate_known_pseudo_functions!(child) }
+def validate_pseudo_function!(node)
+  name = pseudo_name(node.value)
+  validate_nth_pseudo!(node) if NTH_PSEUDO_NAMES.include?(name)
+  validate_selector_list_pseudo!(node) if SELECTOR_LIST_PSEUDO_NAMES.include?(name)
+  validate_relative_selector_list_pseudo!(node) if RELATIVE_SELECTOR_LIST_PSEUDO_NAMES.include?(name)
 end
 
 def validate_nth_pseudo!(node)

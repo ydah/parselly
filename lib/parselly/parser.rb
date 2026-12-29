@@ -668,11 +668,10 @@ ATTRIBUTE_MODIFIERS = Set['i', 's'].freeze
 module Parselly
   class Parser < Racc::Parser
 
-module_eval(<<'...end parser.y/module_eval...', 'parser.y', 363)
+module_eval(<<'...end parser.y/module_eval...', 'parser.y', 364)
 def parse(input, tolerant: false, max_length: nil, max_tokens: nil, max_depth: nil, freeze: false)
   @errors = []
   @max_depth = max_depth
-  @freeze_tree = freeze
 
   unless input.is_a?(String)
     error = parse_error('Input must be a String', { line: 1, column: 1, offset: 0 })
@@ -699,39 +698,23 @@ def parse(input, tolerant: false, max_length: nil, max_tokens: nil, max_depth: n
   end
 
   preprocess_tokens!
-  @index = 0
-  @current_position = { line: 1, column: 1, offset: 0 }
-
-  if tolerant
-    ast = parse_with_recovery
-    ast = validate_or_recover_tolerant_ast(ast) if ast
-    ast.freeze_tree if ast && @freeze_tree
-    return Parselly::ParseResult.new(ast, @errors)
-  end
-
-  ast = do_parse
-  finalize_ast(ast)
-  ast.freeze_tree if @freeze_tree
-  ast
+  ast = tolerant ? parse_with_recovery : parse_from_tokens(@tokens)
+  ast.freeze_tree if ast && freeze
+  tolerant ? Parselly::ParseResult.new(ast, @errors) : ast
 end
 
 def parse_with_recovery
-  do_parse
+  parse_from_tokens(@tokens)
 rescue Parselly::ParseError, RuntimeError => e
   @errors << parse_error_from_exception(e)
   limit = @index - 1
-  parse_selector_list_recovery || parse_partial_ast(limit)
+  recovered = parse_selector_list_recovery
+  return recovered if recovered || !e.is_a?(Parselly::SyntaxError)
+
+  parse_partial_ast(limit)
 end
 
-def validate_or_recover_tolerant_ast(ast)
-  finalize_ast(ast)
-  ast
-rescue Parselly::ParseError => e
-  @errors << parse_error_from_exception(e)
-  parse_selector_list_recovery(validate: true) || ast
-end
-
-def parse_selector_list_recovery(validate: false)
+def parse_selector_list_recovery
   segments = [[]]
   depth = 0
   @tokens.each do |token|
@@ -759,7 +742,6 @@ def parse_selector_list_recovery(validate: false)
 
     begin
       parsed = parse_from_tokens(segment << @tokens.last)
-      finalize_ast(parsed) if validate
       result.add_child(parsed.children.first)
     rescue Parselly::ParseError, RuntimeError
       next
@@ -785,7 +767,9 @@ def parse_from_tokens(tokens)
   @tokens = tokens
   @index = 0
   @current_position = { line: 1, column: 1, offset: 0 }
-  do_parse
+  ast = do_parse
+  validate_max_depth!(ast) if @max_depth
+  ast
 ensure
   @tokens = original_tokens
 end
@@ -898,22 +882,11 @@ def token_gap?(current, next_tok)
   next_tok.position[:offset] > current.position[:end_offset]
 end
 
-def finalize_ast(node)
-  validate_known_pseudo_functions!(node)
-  validate_max_depth!(node) if @max_depth
-end
-
-def validate_known_pseudo_functions!(node)
-  return unless node.respond_to?(:children) && node.children
-
-  if node.type == :pseudo_function
-    name = pseudo_name(node.value)
-    validate_nth_pseudo!(node) if NTH_PSEUDO_NAMES.include?(name)
-    validate_selector_list_pseudo!(node) if SELECTOR_LIST_PSEUDO_NAMES.include?(name)
-    validate_relative_selector_list_pseudo!(node) if RELATIVE_SELECTOR_LIST_PSEUDO_NAMES.include?(name)
-  end
-
-  node.children.compact.each { |child| validate_known_pseudo_functions!(child) }
+def validate_pseudo_function!(node)
+  name = pseudo_name(node.value)
+  validate_nth_pseudo!(node) if NTH_PSEUDO_NAMES.include?(name)
+  validate_selector_list_pseudo!(node) if SELECTOR_LIST_PSEUDO_NAMES.include?(name)
+  validate_relative_selector_list_pseudo!(node) if RELATIVE_SELECTOR_LIST_PSEUDO_NAMES.include?(name)
 end
 
 def validate_nth_pseudo!(node)
@@ -1778,20 +1751,21 @@ module_eval(<<'.,.,', 'parser.y', 262)
   def _reduce_53(val, _values, result)
             fn = Node.new(:pseudo_function, token_value(val[1]), token_position(val[0]), raw_value: token_raw(val[1]), prefix: ':')
         fn.add_child(val[3])
+        validate_pseudo_function!(fn)
         result = fn
 
     result
   end
 .,.,
 
-module_eval(<<'.,.,', 'parser.y', 270)
+module_eval(<<'.,.,', 'parser.y', 271)
   def _reduce_54(val, _values, result)
      result = Node.new(:pseudo_element, token_value(val[2]), token_position(val[0]), raw_value: token_raw(val[2]), prefix: '::')
     result
   end
 .,.,
 
-module_eval(<<'.,.,', 'parser.y', 273)
+module_eval(<<'.,.,', 'parser.y', 274)
   def _reduce_55(val, _values, result)
             fn = Node.new(:pseudo_element_function, token_value(val[2]), token_position(val[0]), raw_value: token_raw(val[2]), prefix: '::')
         fn.add_child(val[4])
@@ -1801,35 +1775,35 @@ module_eval(<<'.,.,', 'parser.y', 273)
   end
 .,.,
 
-module_eval(<<'.,.,', 'parser.y', 281)
+module_eval(<<'.,.,', 'parser.y', 282)
   def _reduce_56(val, _values, result)
      result = val[0]
     result
   end
 .,.,
 
-module_eval(<<'.,.,', 'parser.y', 283)
+module_eval(<<'.,.,', 'parser.y', 284)
   def _reduce_57(val, _values, result)
      result = Node.new(:argument, token_value(val[0]), token_position(val[0]), raw_value: token_raw(val[0]), quote: token_quote(val[0]))
     result
   end
 .,.,
 
-module_eval(<<'.,.,', 'parser.y', 285)
+module_eval(<<'.,.,', 'parser.y', 286)
   def _reduce_58(val, _values, result)
      result = val[0]
     result
   end
 .,.,
 
-module_eval(<<'.,.,', 'parser.y', 287)
+module_eval(<<'.,.,', 'parser.y', 288)
   def _reduce_59(val, _values, result)
      result = val[0]
     result
   end
 .,.,
 
-module_eval(<<'.,.,', 'parser.y', 293)
+module_eval(<<'.,.,', 'parser.y', 294)
   def _reduce_60(val, _values, result)
             result = Node.new(:nth_selector_argument, nil, val[0].position)
         result.add_child(val[0])
@@ -1843,91 +1817,91 @@ module_eval(<<'.,.,', 'parser.y', 293)
 
 # reduce 62 omitted
 
-module_eval(<<'.,.,', 'parser.y', 301)
+module_eval(<<'.,.,', 'parser.y', 302)
   def _reduce_63(val, _values, result)
      result = Node.new(:an_plus_b, val[0].join, token_position(val[0].first))
     result
   end
 .,.,
 
-module_eval(<<'.,.,', 'parser.y', 303)
+module_eval(<<'.,.,', 'parser.y', 304)
   def _reduce_64(val, _values, result)
      result = Node.new(:an_plus_b, val.join, token_position(val[0].first))
     result
   end
 .,.,
 
-module_eval(<<'.,.,', 'parser.y', 305)
+module_eval(<<'.,.,', 'parser.y', 306)
   def _reduce_65(val, _values, result)
      result = Node.new(:an_plus_b, val.join, token_position(val[0]))
     result
   end
 .,.,
 
-module_eval(<<'.,.,', 'parser.y', 307)
+module_eval(<<'.,.,', 'parser.y', 308)
   def _reduce_66(val, _values, result)
      result = Node.new(:an_plus_b, val.join, token_position(val[0]))
     result
   end
 .,.,
 
-module_eval(<<'.,.,', 'parser.y', 309)
+module_eval(<<'.,.,', 'parser.y', 310)
   def _reduce_67(val, _values, result)
      result = Node.new(:an_plus_b, val.join, token_position(val[0]))
     result
   end
 .,.,
 
-module_eval(<<'.,.,', 'parser.y', 314)
+module_eval(<<'.,.,', 'parser.y', 315)
   def _reduce_68(val, _values, result)
      result = val
     result
   end
 .,.,
 
-module_eval(<<'.,.,', 'parser.y', 316)
+module_eval(<<'.,.,', 'parser.y', 317)
   def _reduce_69(val, _values, result)
      result = val
     result
   end
 .,.,
 
-module_eval(<<'.,.,', 'parser.y', 321)
+module_eval(<<'.,.,', 'parser.y', 322)
   def _reduce_70(val, _values, result)
      result = val
     result
   end
 .,.,
 
-module_eval(<<'.,.,', 'parser.y', 323)
+module_eval(<<'.,.,', 'parser.y', 324)
   def _reduce_71(val, _values, result)
      result = val
     result
   end
 .,.,
 
-module_eval(<<'.,.,', 'parser.y', 334)
+module_eval(<<'.,.,', 'parser.y', 335)
   def _reduce_72(val, _values, result)
     result = val
     result
   end
 .,.,
 
-module_eval(<<'.,.,', 'parser.y', 334)
+module_eval(<<'.,.,', 'parser.y', 335)
   def _reduce_73(val, _values, result)
     result = val[1] ? val[1].unshift(val[0]) : val
     result
   end
 .,.,
 
-module_eval(<<'.,.,', 'parser.y', 334)
+module_eval(<<'.,.,', 'parser.y', 335)
   def _reduce_74(val, _values, result)
     result = val[1] ? val[1].unshift(val[0]) : val
     result
   end
 .,.,
 
-module_eval(<<'.,.,', 'parser.y', 329)
+module_eval(<<'.,.,', 'parser.y', 330)
   def _reduce_75(val, _values, result)
             result = Node.new(:selector_list, nil, val[0].position)
         result.add_child(val[0])
@@ -1937,14 +1911,14 @@ module_eval(<<'.,.,', 'parser.y', 329)
   end
 .,.,
 
-module_eval(<<'.,.,', 'parser.y', 337)
+module_eval(<<'.,.,', 'parser.y', 338)
   def _reduce_76(val, _values, result)
      result = val[0]
     result
   end
 .,.,
 
-module_eval(<<'.,.,', 'parser.y', 340)
+module_eval(<<'.,.,', 'parser.y', 341)
   def _reduce_77(val, _values, result)
             result = Node.new(:selector, nil, val[0].position)
         result.add_child(val[0])
