@@ -610,6 +610,46 @@ RSpec.describe Parselly::Node do
       expect(index.to_selector(mode: :preserve)).to eq('-n-3')
     end
 
+    {
+      '.\61/**/b' => ['.\61  b', '.a b'],
+      '.\a/**/.b' => ['.\a  .b', '.\a  .b'],
+      'ns|\000061/**/b' => ['ns|\000061  b', 'ns|a b'],
+      '::part(\61/**/b)' => ['::part(\61  b)', '::part(a b)'],
+      '[x=foo\41/**/i]' => ['[x=foo\41  i]', '[x="fooA" i]'],
+      ':nth-child(\6e/**/of .a)' => [':nth-child(\6e  of .a)', ':nth-child(n of .a)'],
+      '.\61/**/>b, .\61/**/+b, .\61/**/~b, .\61/**/||b' =>
+        ['.\61  > b, .\61  + b, .\61  ~ b, .\61  || b', '.a > b, .a + b, .a ~ b, .a || b']
+    }.each do |source, (preserved, normalized)|
+      it "keeps whitespace after the raw hex escape in #{source}" do
+        ast = parser.parse(source, freeze: true)
+        expect(ast.to_selector).to eq(normalized)
+        expect(ast.to_selector(mode: :preserve)).to eq(preserved)
+
+        reparsed = parser.parse(preserved)
+        expect(reparsed.to_selector).to eq(normalized)
+        expect(reparsed.to_selector(mode: :preserve)).to eq(preserved)
+      end
+    end
+
+    it 'uses existing escape terminators and preserves escapes next to punctuation or at the end' do
+      source = ".\\61\t b, .\\61\n b, " \
+               '.\61.b, :\61(.b), [\61=\61], [\61] p, [x="\61" i] p, a:is(.\61) .b, .\61'
+      expect(parser.parse(source).to_selector(mode: :preserve)).to eq(source)
+    end
+
+    it 'distinguishes a raw hex escape from a literal backslash followed by hex digits' do
+      escaped_backslash = '\\' * 2
+      source = ".#{escaped_backslash}61 b, .#{escaped_backslash}\\61/**/b"
+      expected = ".#{escaped_backslash}61 b, .#{escaped_backslash}\\61  b"
+      expect(parser.parse(source).to_selector(mode: :preserve)).to eq(expected)
+    end
+
+    it 'distinguishes a raw hex escape from a multibyte character containing a backslash byte' do
+      source = '.ソa b, .ソ\61/**/b'.encode('Windows-31J')
+      expected = '.ソa b, .ソ\61  b'.encode('Windows-31J')
+      expect(parser.parse(source).to_selector(mode: :preserve)).to eq(expected)
+    end
+
     it 'preserves escaped highlight names and adjacent view transition classes' do
       source = '::highlight(\2a ), ::view-transition-new(card.\66 ade.in), ::view-transition-old(.out)'
       ast = parser.parse(source, freeze: true)

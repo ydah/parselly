@@ -420,6 +420,31 @@ RSpec.describe Parselly::Parser do
       end
     end
 
+    it 'preserves escapes before An+B offsets' do
+      [
+        ['n\2d/**/1', 'n\2d 1', 'n-1'],
+        ['2n\2d/**/1', '2n\2d 1', '2n-1'],
+        ['+n\2D/**/1', '+n\2D 1', '+n-1'],
+        ['-n\2d/**/1', '-n\2d 1', '-n-1'],
+        ['n\2d /**/1', 'n\2d 1', 'n-1'],
+        ['n\00002d/**/1', 'n\00002d1', 'n-1'],
+        ['n\-/**/1', 'n\-1', 'n-1'],
+        ['n- 2', 'n-2', 'n-2'],
+        ['2\6e/**/+1', '2\6e+1', '2n+1']
+      ].each do |formula, preserved, normalized|
+        source = ":nth-child(#{formula})"
+        ast = parser.parse(source)
+        index = ast.find_all(:an_plus_b).first
+        serialized = ast.to_selector(mode: :preserve)
+
+        expect(index.value).to eq(normalized)
+        expect(source.byteslice(index.source_range)).to eq(formula)
+        expect(ast.to_selector).to eq(":nth-child(#{normalized})")
+        expect(serialized).to eq(":nth-child(#{preserved})")
+        expect(parser.parse(serialized).to_selector).to eq(ast.to_selector)
+      end
+    end
+
     it 'rejects separated signs, split numbers, decimals and doubled signs' do
       ['- n', '- 2n', '+ n', '+ 2', '2 n', 'n-1 2', '+1.5', '--n', '++2', '+-n', 'n + -2', 'n - +3'].each do |formula|
         expect { parser.parse(":nth-child(#{formula})") }.to raise_error(Parselly::SyntaxError), formula
