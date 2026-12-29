@@ -376,6 +376,13 @@ RSpec.describe Parselly::Parser do
   end
 
   describe 'round trips' do
+    it 'serializes long combinator chains and nested functions without recursion' do
+      chain = 'a > ' * 3_000 + 'b.x'
+      nested = ':is(.other, ' * 1_000 + ':has(> a, + b)' + ')' * 1_000
+      expect(parser.parse(chain).to_selector).to eq(chain)
+      expect(parser.parse(nested).to_selector(mode: :preserve)).to eq(nested)
+    end
+
     it 'keeps normalized serialization stable' do
       selectors = [
         'div.foo',

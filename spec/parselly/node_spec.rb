@@ -307,6 +307,16 @@ RSpec.describe Parselly::Node do
   end
 
   describe '#each' do
+    it 'prints positions and initial indentation in tree order' do
+      ast = parser.parse('a.x')
+      expect(ast.to_tree(1)).to eq([
+        '  selector_list [1:1]',
+        '    simple_selector_sequence [1:1]',
+        '      type_selector("a") [1:1]',
+        '      class_selector("x") [1:2]'
+      ].join("\n"))
+    end
+
     it 'traverses nodes in depth-first order' do
       root = described_class.new(:root)
       child_a = described_class.new(:child_a)

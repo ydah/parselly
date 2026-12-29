@@ -220,11 +220,15 @@ module Parselly
 
     def to_tree(indent = 0)
       lines = []
-      prefix = '  ' * indent
-      pos_info = position.empty? ? '' : " [#{position[:line]}:#{position[:column]}]"
-
-      lines << "#{prefix}#{type}#{"(#{value.inspect})" if value}#{pos_info}"
-      children.each { |child| lines << child.to_tree(indent + 1) }
+      stack = [[self, indent]]
+      until stack.empty?
+        node, depth = stack.pop
+        line = '  ' * depth << node.type.to_s
+        line << "(#{node.value.inspect})" if node.value
+        line << " [#{node.position[:line]}:#{node.position[:column]}]" unless node.position.empty?
+        lines << line
+        node.children.reverse_each { |child| stack << [child, depth + 1] }
+      end
       lines.join("\n")
     end
 
@@ -235,52 +239,17 @@ module Parselly
     def to_selector(mode: :normalized)
       validate_selector_mode!(mode)
 
-      case type
-      when :selector_list
-        children.map { |child| child.to_selector(mode: mode) }.join(', ')
-      when :selector
-        build_selector(mode)
-      when :simple_selector_sequence
-        children.map { |child| child.to_selector(mode: mode) }.join
-      when :type_selector, :universal_selector
-        selector_name(mode)
-      when :id_selector
-        "##{selector_identifier(mode)}"
-      when :class_selector
-        ".#{selector_identifier(mode)}"
-      when :attribute_selector
-        build_attribute_selector(mode)
-      when :pseudo_class
-        "#{selector_prefix(mode, ':')}#{selector_identifier(mode)}"
-      when :pseudo_element
-        "#{selector_prefix(mode, '::')}#{selector_identifier(mode)}"
-      when :pseudo_function
-        "#{selector_prefix(mode, ':')}#{selector_identifier(mode)}(#{children.map { |child| child.to_selector(mode: mode) }.join(', ')})"
-      when :pseudo_element_function
-        "#{selector_prefix(mode, '::')}#{selector_identifier(mode)}(#{children.map { |child| child.to_selector(mode: mode) }.join})"
-      when :child_combinator
-        ' > '
-      when :adjacent_combinator
-        ' + '
-      when :sibling_combinator
-        ' ~ '
-      when :descendant_combinator
-        ' '
-      when :column_combinator
-        ' || '
-      when :nth_selector_argument
-        "#{children[0].to_selector(mode: mode)} of #{children[1].to_selector(mode: mode)}"
-      when :an_plus_b
-        value.to_s
-      when :argument
-        argument_selector(mode)
-      when :attribute, :value,
-           :equal_operator, :includes_operator, :dashmatch_operator,
-           :prefixmatch_operator, :suffixmatch_operator, :substringmatch_operator
-        value.to_s
-      else
-        children.map { |child| child.to_selector(mode: mode) }.join
+      output = +''
+      stack = [self]
+      until stack.empty?
+        item = stack.pop
+        if item.is_a?(String)
+          output << item
+        else
+          item.append_selector(output, stack, mode)
+        end
       end
+      output
     end
 
     def id?
@@ -476,7 +445,63 @@ module Parselly
     end
     alias deep_dup dup_tree
 
+    protected
+
+    def append_selector(output, stack, mode)
+      case type
+      when :selector_list
+        push_selector_list(stack)
+      when :selector
+        leading = COMBINATOR_TYPES[children.first&.type]
+        if leading
+          output << leading << ' ' unless leading == ' '
+          children.drop(1).reverse_each { |child| stack << child }
+        else
+          children.reverse_each { |child| stack << child }
+        end
+      when :type_selector, :universal_selector
+        output << selector_name(mode)
+      when :id_selector
+        output << '#' << selector_identifier(mode)
+      when :class_selector
+        output << '.' << selector_identifier(mode)
+      when :attribute_selector
+        output << build_attribute_selector(mode)
+      when :pseudo_class, :pseudo_element, :pseudo_function, :pseudo_element_function
+        prefix = type == :pseudo_element || type == :pseudo_element_function ? '::' : ':'
+        output << selector_prefix(mode, prefix) << selector_identifier(mode)
+        if type == :pseudo_function || type == :pseudo_element_function
+          output << '('
+          stack << ')'
+          push_selector_list(stack)
+        end
+      when :descendant_combinator
+        output << ' '
+      when :child_combinator, :adjacent_combinator, :sibling_combinator, :column_combinator
+        output << ' ' << COMBINATOR_TYPES.fetch(type) << ' '
+      when :nth_selector_argument
+        stack << children[1] << ' of ' << children[0]
+      when :argument
+        output << argument_selector(mode)
+      when :an_plus_b, :attribute, :value,
+           :equal_operator, :includes_operator, :dashmatch_operator,
+           :prefixmatch_operator, :suffixmatch_operator, :substringmatch_operator
+        output << value.to_s
+      else
+        children.reverse_each { |child| stack << child }
+      end
+    end
+
     private
+
+    def push_selector_list(stack)
+      index = children.length
+      while index.positive?
+        index -= 1
+        stack << children[index]
+        stack << ', ' if index.positive?
+      end
+    end
 
     def node_hash(node, children)
       {
@@ -640,12 +665,6 @@ module Parselly
       return raw_value.to_s if mode == :preserve && raw_value
 
       Parselly.sanitize(value.to_s)
-    end
-
-    def build_selector(mode)
-      parts = children.map { |child| child.to_selector(mode: mode) }
-      parts[0] = parts[0].lstrip if children.first && COMBINATOR_TYPES.key?(children.first.type)
-      parts.join
     end
 
     def selector_prefix(mode, normalized_prefix)
