@@ -13,14 +13,29 @@ class Parselly::Parser
 
 rule
   selector_input
-    : selector_list
-    | RELATIVE_START relative_selector_list
+    : selector_prefix complex_selector
       { result = val[1] }
+    | RELATIVE_START relative_prefix relative_selector
+      { result = val[2] }
     ;
 
-  selector_list
-    : complex_selector (COMMA complex_selector)*
-      { result = selector_list_node(val[0], val[1]) }
+  selector_prefix
+    :
+    | selector_prefix complex_selector COMMA
+      { @completed_selectors << val[1] }
+    ;
+
+  relative_prefix
+    :
+    | relative_prefix relative_selector COMMA
+      { @completed_selectors << val[1] }
+    ;
+
+  complex_selectors
+    : complex_selector
+      { result = [val[0]] }
+    | complex_selectors COMMA complex_selector
+      { result = val[0] << val[2] }
     ;
 
   complex_selector
@@ -234,16 +249,16 @@ rule
       { result = argument_node(val[0]) }
     | an_plus_b
       { result = val[0] }
-    | relative_selector_list
-      { result = val[0] }
+    | relative_selectors
+      { result = selector_list_node(val[0]) }
     ;
 
   nth_of_value
-    : an_plus_b OF selector_list
+    : an_plus_b OF complex_selectors
       {
-        result = Node.new(:nth_selector_argument, nil, val[0], val[2].source_end_offset)
+        result = Node.new(:nth_selector_argument, nil, val[0], val[2].last.source_end_offset)
         result.add_child(val[0])
-        result.add_child(val[2])
+        result.add_child(selector_list_node(val[2]))
       }
     ;
 
@@ -274,9 +289,11 @@ rule
       { result = val }
     ;
 
-  relative_selector_list
-    : relative_selector (COMMA relative_selector)*
-      { result = selector_list_node(val[0], val[1]) }
+  relative_selectors
+    : relative_selector
+      { result = [val[0]] }
+    | relative_selectors COMMA relative_selector
+      { result = val[0] << val[2] }
     ;
 
   relative_selector
@@ -329,7 +346,7 @@ rescue Parselly::ParseError => e
 
   Parselly::ParseResult.new(nil, [e.error])
 ensure
-  @tokens = @current_position = nil
+  @tokens = @current_position = @completed_selectors = nil
   # Racc keeps the last tree on different stacks in its native and Ruby runtimes.
   @vstack = @tstack = nil if defined?(@vstack)
   @racc_vstack = @racc_tstack = @racc_state = @racc_val = nil if defined?(@racc_vstack)
@@ -354,22 +371,24 @@ rescue Parselly::ParseError => e
 end
 
 def recover_selector_list(separators, errors)
-  selectors = []
-  start = 0
+  # The depth check runs after parsing, so a prefix may still contain an oversized tree.
+  selectors = @max_depth ? [] : @completed_selectors
+  start = selectors.empty? ? 0 : separators[selectors.size - 1] + 1
   separators << @tokens.length - 1
-  separators.each do |index|
-    segment = @tokens[start...index]
+  separators.drop(selectors.length).each do |index|
+    segment = @tokens[start, index - start]
     segment << Parselly::Lexer::Token.new(type: false, position: @tokens[index].position)
     start = index + 1
     begin
-      parsed = parse_from_tokens(segment)
-      selectors << parsed.children.first
+      selectors << parse_from_tokens(segment, single: true)
     rescue Parselly::ParseError => e
       errors << e.error
     end
   end
-  return if selectors.empty?
+  selector_list_node(selectors) unless selectors.empty?
+end
 
+def selector_list_node(selectors)
   result = Node.new(:selector_list, nil, selectors.first, selectors.last.source_end_offset)
   selectors.each { |selector| result.add_child(selector) }
   result
@@ -399,13 +418,15 @@ rescue Parselly::ParseError
   nil
 end
 
-def parse_from_tokens(tokens)
+def parse_from_tokens(tokens, single: false)
   original_tokens = @tokens
   @tokens = tokens
+  @completed_selectors = []
   @index = @relative ? -1 : 0
-  @current_position = { line: 1, column: 1, offset: 0 }
-  ast = do_parse
-  validate_max_depth!(ast) if @max_depth
+  @current_position = nil
+  last = do_parse
+  ast = single ? last : selector_list_node(@completed_selectors << last)
+  validate_max_depth!(ast, single ? 2 : 1) if @max_depth
   ast
 ensure
   @tokens = original_tokens
@@ -423,14 +444,6 @@ def parse_error(message, position)
     error[:end_column] = position[:end_column] if position.key?(:end_column)
     error[:end_offset] = position[:end_offset] if position.key?(:end_offset)
   end
-end
-
-def selector_list_node(first, rest)
-  last = rest.empty? ? first : rest.last[1]
-  list = Node.new(:selector_list, nil, first, last.source_end_offset)
-  list.add_child(first)
-  rest.each { |pair| list.add_child(pair[1]) }
-  list
 end
 
 def descendant_node(left, right)
@@ -599,8 +612,8 @@ def validate_compound_argument!(node)
   sequence.children.each { |child| invalid_argument!(node, child) if pseudo_element?(child) }
 end
 
-def validate_max_depth!(node)
-  stack = [[node, 1]]
+def validate_max_depth!(node, level = 1)
+  stack = [[node, level]]
 
   until stack.empty?
     current, depth = stack.pop

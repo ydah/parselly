@@ -473,6 +473,21 @@ RSpec.describe Parselly::Parser do
       expect(result.ast.children.map(&:type)).to eq([:simple_selector_sequence] * 3)
     end
 
+    it 'only reuses complete entries before a mismatched closing delimiter' do
+      source = ':is(a, b), c), #d, e], .f'
+      result = parser.parse(source, tolerant: true)
+      expect(result.ast.to_selector).to eq(':is(a, b), #d, .f')
+      expect(result.errors.map { |error| error[:offset] }).to eq([source.index('c)') + 1, source.index(']')])
+      expect(result.ast.children).to all(have_attributes(parent: result.ast))
+      expect(parser.parse('a, b)', tolerant: true).ast.to_selector).to eq('a')
+    end
+
+    it 'checks the depth of completed entries if a later selector fails to parse' do
+      result = parser.parse('a > b, .ok, #, :is(c), d', tolerant: true, max_depth: 3)
+      expect(result.ast.to_selector).to eq('.ok, d')
+      expect(result.errors.map { |error| error[:message] }).to match([/max_depth/, /identifier/, /max_depth/])
+    end
+
     it 'reports invalid An+B expressions even when a partial selector parses' do
       result = parser.parse(':nth-child(foo of .x)', tolerant: true)
 

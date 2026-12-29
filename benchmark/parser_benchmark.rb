@@ -82,6 +82,13 @@ measure('tolerant recovery', iterations) do
   parser.parse(invalid, tolerant: true)
 end
 
+late_error = "#{selectors.fetch(:list)}, [x=]"
+recovered = parser.parse(late_error, tolerant: true)
+raise 'Incorrect list recovery' unless recovered.errors.size == 1 && recovered.ast.to_selector == selectors.fetch(:list)
+measure('late list error', iterations) do
+  parser.parse(late_error, tolerant: true)
+end
+
 long_input = '.card' * 2_500
 limited = parser.parse(long_input, max_tokens: 4, tolerant: true)
 raise 'Incorrect token limit' unless limited.empty? && limited.first_error[:offset] == 10
