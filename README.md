@@ -144,9 +144,11 @@ Parselly.parse(':heading(1, 2, 3)').find_all(:integer_argument).map(&:value)
 
 ### Errors and limits
 
-Strict parsing raises `Parselly::LexError` or `Parselly::SyntaxError` for invalid selectors. Both inherit from `Parselly::ParseError`. The exception's `error` hash includes a message, one-based line and column, and a zero-based byte offset in the original string.
+Parselly checks selector syntax and the arguments of known functions. It accepts unknown pseudo names and some pseudo-element combinations that browsers reject, including `:not(::before)`. A comment between selector components counts as whitespace, so `div/* gap */.item` parses as `div .item`.
 
-When both offsets are available, `exception.source_range` returns `error[:offset]...error[:end_offset]`. A missing token at the end of the input has a zero-length range. Errors without an end offset, such as an invalid input encoding, return `nil` for the range.
+Strict parsing raises `Parselly::LexError` or `Parselly::SyntaxError` when the input falls outside this grammar. Both inherit from `Parselly::ParseError`. The exception's `error` hash includes a message, one-based line and column, and a zero-based byte offset in the original string.
+
+When both offsets are available, `exception.source_range` returns `error[:offset]...error[:end_offset]`. An error pointing to the end of input has a zero-length range. Errors without an end offset, such as an invalid input encoding, return `nil` for the range.
 
 With `tolerant: true`, the result keeps complete top-level selectors and reports one error per invalid entry in source order. A single incomplete selector can return its valid prefix. Check `success?` even when `ast` is present.
 
@@ -169,6 +171,8 @@ The optional limits raise `Parselly::ParseError` in strict mode. Tolerant mode r
 | `max_length` | Characters in the original input |
 | `max_tokens` | Lexer tokens including the end-of-input token |
 | `max_depth` | Tree levels with the selector list at level 1 |
+
+The parser checks `max_length` before tokenization, `max_tokens` as it reads tokens and `max_depth` after building the tree. To limit work on long inputs, set a length or token limit alongside the depth limit.
 
 ### Editing and serialization
 
