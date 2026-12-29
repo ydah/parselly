@@ -115,10 +115,10 @@ module Parselly
     attr_accessor :type, :value, :raw_value, :position, :namespace, :quote, :modifier, :prefix
     attr_reader :children, :parent, :source_start_offset, :source_end_offset
 
-    def initialize(type, value = nil, position = {}, raw_value: nil, line: nil, column: nil, offset: nil,
+    def initialize(type, value = nil, position = {}, source_end_offset = nil,
+                   raw_value: nil, line: nil, column: nil, offset: nil,
                    start_line: nil, start_column: nil, start_offset: nil,
-                   end_line: nil, end_column: nil, end_offset: nil,
-                   source_start_offset: nil, source_end_offset: nil,
+                   end_line: nil, end_column: nil, end_offset: nil, source_start_offset: nil,
                    namespace: nil, quote: nil, modifier: nil, prefix: nil)
       @type = type
       @value = value
@@ -522,8 +522,8 @@ module Parselly
           node.type,
           node.value.dup,
           node.position,
+          node.source_end_offset,
           source_start_offset: node.source_start_offset,
-          source_end_offset: node.source_end_offset,
           raw_value: node.raw_value.dup,
           namespace: node.namespace.dup,
           quote: node.quote.dup,

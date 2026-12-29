@@ -28,7 +28,7 @@ rule
       {
         result = val[0]
         val[1].each do |combinator, right|
-          node = Node.new(:selector, nil, result.position, source_end_offset: right.source_end_offset)
+          node = Node.new(:selector, nil, result.position, right.source_end_offset)
           node.add_child(result)
           node.add_child(combinator || descendant_node(result, right))
           node.add_child(right)
@@ -58,7 +58,7 @@ rule
     : simple_selector_head simple_selector_tail
       {
         last = val[1].last || val[0]
-        result = Node.new(:simple_selector_sequence, nil, val[0].position, source_end_offset: last.source_end_offset)
+        result = Node.new(:simple_selector_sequence, nil, val[0].position, last.source_end_offset)
         result.add_child(val[0])
         val[1].each { |sel| result.add_child(sel) } unless val[1].empty?
       }
@@ -87,7 +87,7 @@ rule
           :type_selector,
           val[2].value,
           val[0].position,
-          source_end_offset: val.last.position[:end_offset],
+          val.last.position[:end_offset],
           raw_value: "#{val[0].raw}|#{val[2].raw}",
           namespace: val[0].value
         )
@@ -98,7 +98,7 @@ rule
           :type_selector,
           val[2].value,
           val[0].position,
-          source_end_offset: val.last.position[:end_offset],
+          val.last.position[:end_offset],
           raw_value: "*|#{val[2].raw}",
           namespace: '*'
         )
@@ -109,7 +109,7 @@ rule
           :type_selector,
           val[1].value,
           val[0].position,
-          source_end_offset: val.last.position[:end_offset],
+          val.last.position[:end_offset],
           raw_value: "|#{val[1].raw}",
           namespace: ''
         )
@@ -120,7 +120,7 @@ rule
           :universal_selector,
           '*',
           val[0].position,
-          source_end_offset: val.last.position[:end_offset],
+          val.last.position[:end_offset],
           raw_value: "#{val[0].raw}|*",
           namespace: val[0].value
         )
@@ -131,7 +131,7 @@ rule
           :universal_selector,
           '*',
           val[0].position,
-          source_end_offset: val.last.position[:end_offset],
+          val.last.position[:end_offset],
           raw_value: '*|*',
           namespace: '*'
         )
@@ -142,7 +142,7 @@ rule
           :universal_selector,
           '*',
           val[0].position,
-          source_end_offset: val.last.position[:end_offset],
+          val.last.position[:end_offset],
           raw_value: '|*',
           namespace: ''
         )
@@ -179,15 +179,14 @@ rule
           :attribute_selector,
           val[1].value,
           val[0].position,
-          source_end_offset: val.last.position[:end_offset],
+          val.last.position[:end_offset],
           raw_value: val[1].raw_value,
           namespace: val[1].namespace
         )
       }
     | LBRACKET attribute_name attr_matcher attribute_value attr_modifier RBRACKET
       {
-        result = Node.new(:attribute_selector, nil, val[0].position, modifier: val[4],
-                          source_end_offset: val.last.position[:end_offset])
+        result = Node.new(:attribute_selector, nil, val[0].position, val.last.position[:end_offset], modifier: val[4])
         result.add_child(val[1])
         result.add_child(val[2])
         result.add_child(val[3])
@@ -205,7 +204,7 @@ rule
           :attribute,
           val[2].value,
           val[0].position,
-          source_end_offset: val.last.position[:end_offset],
+          val.last.position[:end_offset],
           raw_value: "#{val[0].raw}|#{val[2].raw}",
           namespace: val[0].value
         )
@@ -216,7 +215,7 @@ rule
           :attribute,
           val[2].value,
           val[0].position,
-          source_end_offset: val.last.position[:end_offset],
+          val.last.position[:end_offset],
           raw_value: "*|#{val[2].raw}",
           namespace: '*'
         )
@@ -227,7 +226,7 @@ rule
           :attribute,
           val[1].value,
           val[0].position,
-          source_end_offset: val.last.position[:end_offset],
+          val.last.position[:end_offset],
           raw_value: "|#{val[1].raw}",
           namespace: ''
         )
@@ -329,7 +328,7 @@ rule
   nth_of_value
     : an_plus_b OF selector_list
       {
-        result = Node.new(:nth_selector_argument, nil, val[0].position, source_end_offset: val[2].source_end_offset)
+        result = Node.new(:nth_selector_argument, nil, val[0].position, val[2].source_end_offset)
         result.add_child(val[0])
         result.add_child(val[2])
       }
@@ -372,7 +371,7 @@ rule
       { result = val[0] }
     | explicit_combinator complex_selector
       {
-        result = Node.new(:selector, nil, val[0].position, source_end_offset: val[1].source_end_offset)
+        result = Node.new(:selector, nil, val[0].position, val[1].source_end_offset)
         result.add_child(val[0])
         result.add_child(val[1])
       }
@@ -453,7 +452,7 @@ def recover_selector_list(separators, errors)
   end
   return if selectors.empty?
 
-  result = Node.new(:selector_list, nil, selectors.first.position, source_end_offset: selectors.last.source_end_offset)
+  result = Node.new(:selector_list, nil, selectors.first.position, selectors.last.source_end_offset)
   selectors.each { |selector| result.add_child(selector) }
   result
 end
@@ -509,19 +508,19 @@ end
 
 def selector_list_node(first, rest)
   last = rest.empty? ? first : rest.last[1]
-  list = Node.new(:selector_list, nil, first.position, source_end_offset: last.source_end_offset)
+  list = Node.new(:selector_list, nil, first.position, last.source_end_offset)
   list.add_child(first)
   rest.each { |pair| list.add_child(pair[1]) }
   list
 end
 
 def descendant_node(left, right)
-  Node.new(:descendant_combinator, ' ', right.position,
-           source_start_offset: left.source_end_offset, source_end_offset: right.source_start_offset)
+  Node.new(:descendant_combinator, ' ', right.position, right.source_start_offset,
+           source_start_offset: left.source_end_offset)
 end
 
 def prefixed_node(type, tokens, name, prefix = nil)
-  Node.new(type, name.value, tokens.first.position, source_end_offset: tokens.last.position[:end_offset],
+  Node.new(type, name.value, tokens.first.position, tokens.last.position[:end_offset],
            raw_value: name.raw, prefix: prefix)
 end
 
@@ -530,7 +529,7 @@ def an_plus_b_node(terms)
   first = first.first if first.is_a?(Array)
   last = terms.last || terms[-2]
   last = last.last if last.is_a?(Array)
-  Node.new(:an_plus_b, terms.join, first.position, source_end_offset: last.position[:end_offset])
+  Node.new(:an_plus_b, terms.join, first.position, last.position[:end_offset])
 end
 
 def argument_node(token)
