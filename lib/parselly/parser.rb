@@ -1005,7 +1005,7 @@ def on_error(token_id, val, vstack)
   reason = if token_id.zero?
              end_of_input_error(vstack)
            elsif val.is_a?(Parselly::Lexer::Token) && val.type == :DESCENDANT
-             'unexpected whitespace'
+             'unexpected whitespace before this token'
            else
              "unexpected #{token_to_str(token_id) || '?'} '#{val&.value}'"
            end
@@ -1023,9 +1023,14 @@ def end_of_input_error(stack)
     return 'expected a function argument'
   when :HASH, :DOT, :COLON
     return "expected an identifier after '#{previous.value}'"
+  when :PIPE
+    return "expected a name after '|'"
+  when :SIGN
+    expected = @tokens[-3]&.type == :LPAREN ? 'a number or formula' : 'a number'
+    return "expected #{expected} after '#{previous.value}'"
   when :EQUAL, :INCLUDES, :DASHMATCH, :PREFIXMATCH, :SUFFIXMATCH, :SUBSTRINGMATCH
     return "expected an attribute value after '#{previous.value}'"
-  when :CHILD, :ADJACENT, :SIBLING, :COLUMN
+  when :CHILD, :ADJACENT, :SIBLING, :COLUMN, :OF
     return "expected a selector after '#{previous.value}'"
   end
 

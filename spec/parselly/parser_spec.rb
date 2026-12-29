@@ -566,9 +566,13 @@ RSpec.describe Parselly::Parser do
         'a#' => "expected an identifier after '#'",
         'a.' => "expected an identifier after '.'",
         'a[' => 'expected an attribute name',
+        '[svg|' => "expected a name after '|'",
         '[x^=' => "expected an attribute value after '^='",
         ':has(' => 'expected a function argument',
         ':lang(en,' => "expected another argument after ','",
+        ':nth-child(2n of ' => "expected a selector after 'of'",
+        ':nth-child(2n -' => "expected a number after '-'",
+        ':nth-child(+' => "expected a number or formula after '+'",
         ':not(:is(a, b)' => "expected ')'",
         ":has(> あ\r\n[lang" => "expected ']'"
       }.each do |source, reason|
@@ -584,7 +588,7 @@ RSpec.describe Parselly::Parser do
       expect(result.ast.to_selector).to eq('a, d')
       expect(result.errors.map { |error| error[:message] }).to match([
         /expected a selector after '>'/, /expected an identifier after '\.'/,
-        /unexpected whitespace/
+        /unexpected whitespace before this token/
       ])
     end
 
