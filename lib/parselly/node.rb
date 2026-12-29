@@ -613,17 +613,17 @@ module Parselly
 
     def argument_selector(mode)
       if quote
-        value = mode == :preserve ? raw_value.to_s : escape_string(value.to_s)
-        return "#{quote}#{value}#{quote}"
+        text = mode == :preserve ? raw_value.to_s : escape_string(value.to_s, quote)
+        return "#{quote}#{text}#{quote}"
       end
 
       mode == :preserve && raw_value ? raw_value.to_s : value.to_s
     end
 
-    def escape_string(string)
+    def escape_string(string, delimiter = '"')
       string.each_char.with_object(+'') do |char, result|
         case char
-        when '"', '\\'
+        when delimiter, '\\'
           result << "\\#{char}"
         when "\n"
           result << '\\a '

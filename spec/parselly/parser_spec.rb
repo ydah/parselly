@@ -63,6 +63,38 @@ RSpec.describe Parselly::Parser do
   end
 
   describe 'CSS syntax coverage' do
+    it 'recognizes leading hyphens in identifiers without swallowing numeric signs' do
+      selector = '-widget.-active#--main[data-mode=--dark]:-vendor-state'
+      ast = parser.parse(selector)
+
+      expect(ast.type_names).to eq(['-widget'])
+      expect(ast.classes).to eq(['-active'])
+      expect(ast.ids).to eq(['--main'])
+      expect(ast.attributes.first[:value]).to eq('--dark')
+      expect(ast.to_selector(mode: :preserve)).to eq(selector)
+      expect(parser.parse(':nth-child(-2n+1)').to_selector).to eq(':nth-child(-2n+1)')
+      expect { parser.parse('.-1') }.to raise_error(Parselly::SyntaxError)
+    end
+
+    it 'decodes backslashes once and keeps the original escapes' do
+      selector = ".\\5c a.\\\\31[data-path=\"C:\\\\123\"]"
+      ast = parser.parse(selector)
+
+      expect(ast.classes).to eq(["\\a", "\\31"])
+      expect(ast.attributes.first[:value]).to eq("C:\\123")
+      expect(ast.to_selector(mode: :preserve)).to eq(selector)
+      expect(parser.parse(ast.to_selector).classes).to eq(ast.classes)
+    end
+
+    it 'round-trips both quote styles in attributes and pseudo-function arguments' do
+      selector = %q([title="it's"][data-x='say "hi"']:lang('a\'b'))
+      ast = parser.parse(selector)
+
+      expect(ast.attributes.map { |attr| attr[:value] }).to eq(["it's", 'say "hi"'])
+      expect(ast.to_selector(mode: :preserve)).to eq(selector)
+      expect(parser.parse(ast.to_selector).find_all(:argument).first.value).to eq("a'b")
+    end
+
     it 'handles CSS identifier escapes and unicode identifiers' do
       ast = parser.parse('.\\31 23.caf\\e9.日本語')
 

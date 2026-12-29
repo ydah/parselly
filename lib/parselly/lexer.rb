@@ -123,9 +123,11 @@ module Parselly
       (?:[a-zA-Z0-9_-]|[^\x00-\x7F]|#{ESCAPE_SEQUENCE})*
     /x.freeze
     NUMBER_REGEX = /\d+(\.\d+)?/.freeze
-    HEX_ESCAPE_REGEX = /\\([0-9a-fA-F]{1,6})([ \t\n\r\f])?/.freeze
-    ESCAPED_NEWLINE_REGEX = /\\(?:\r\n|[\n\r\f])/.freeze
-    SIMPLE_ESCAPE_REGEX = /\\([^\n\r\f])/.freeze
+    STRING_CONTENT = {
+      '"' => /[^"\\\n]*(?:\\.[^"\\\n]*)*\\?/m,
+      "'" => /[^'\\\n]*(?:\\.[^'\\\n]*)*\\?/m
+    }.freeze
+    CSS_ESCAPE_REGEX = /\\(?:([0-9a-fA-F]{1,6})[ \t\n]?|\n|(.))/.freeze
     REPLACEMENT_CHARACTER = "\uFFFD"
 
     attr_reader :line, :column
@@ -154,10 +156,10 @@ module Parselly
           @tokens << build_token(type, value, start_position)
         elsif (value = scan_number)
           @tokens << build_token(:NUMBER, value, start_position)
-        elsif (type = scan_operator)
-          @tokens << build_token(type, @scanner.matched, start_position)
         elsif (value = scan_identifier(start_position))
           @tokens << build_token(:IDENT, value, start_position)
+        elsif (type = scan_operator)
+          @tokens << build_token(type, @scanner.matched, start_position)
         else
           char = @scanner.getch
           raise_lexer_error("Unexpected character: #{char}", start_position)
@@ -245,32 +247,24 @@ module Parselly
     end
 
     def scan_string(position)
-      quote = @scanner.peek(1)
-      return unless quote == '"' || quote == "'"
+      quote = @scanner.scan(/["']/)
+      return unless quote
 
-      @scanner.getch
-      update_position(quote)
-      raw = +''
-
-      until @scanner.eos?
-        char = @scanner.peek(1)
-        return build_string_token(:STRING, raw, position, quote) if char == quote && consume_string_char(raw)
-        return build_string_token(:BAD_STRING, raw, position, quote) if newline?(char)
-
-        consume_string_char(raw)
+      @column += 1
+      raw = @scanner.scan(STRING_CONTENT.fetch(quote))
+      update_position(raw)
+      type = :STRING
+      if @scanner.peek(1) == quote
+        @scanner.getch
+        @column += 1
+      elsif !@scanner.eos?
+        type = :BAD_STRING
       end
 
-      build_string_token(:STRING, raw, position, quote)
+      [type, TokenValue.new(value: unescape_css(raw), raw: raw, position: position, quote: quote)]
     end
 
     def scan_identifier(position)
-      # Match identifiers with optional escape sequences
-      # CSS allows \<any-char> as escape in identifiers (e.g., .hover\:bg-blue-500)
-      #
-      # NOTE: This also accepts CSS custom properties starting with -- (e.g., --my-variable).
-      # While custom properties are technically only valid in property contexts (not selectors),
-      # this parser accepts them as a superset of valid CSS for flexibility. In practice,
-      # selectors like .--invalid-class would parse but aren't valid CSS selectors.
       return unless @scanner.scan(IDENTIFIER_REGEX)
 
       ident = @scanner.matched
@@ -284,29 +278,6 @@ module Parselly
       num = @scanner.matched
       update_position(num)
       num
-    end
-
-    def consume_string_char(raw)
-      char = @scanner.getch
-      update_position(char)
-      return true if char == '"' || char == "'"
-
-      raw << char
-      return true unless char == '\\'
-      return true if @scanner.eos?
-
-      escaped = @scanner.getch
-      update_position(escaped)
-      raw << escaped
-      true
-    end
-
-    def build_string_token(type, raw, position, quote)
-      [type, TokenValue.new(value: unescape_css(raw), raw: raw, position: position, quote: quote)]
-    end
-
-    def newline?(char)
-      char == "\n" || char == "\r" || char == "\f"
     end
 
     def update_position(text)
@@ -354,10 +325,10 @@ module Parselly
     end
 
     def unescape_css(value)
-      value
-        .gsub(ESCAPED_NEWLINE_REGEX, '')
-        .gsub(HEX_ESCAPE_REGEX) { decode_hex_escape(Regexp.last_match(1)) }
-        .gsub(SIMPLE_ESCAPE_REGEX, '\1')
+      value.gsub(CSS_ESCAPE_REGEX) do
+        hex = Regexp.last_match(1)
+        hex ? decode_hex_escape(hex) : Regexp.last_match(2).to_s
+      end
     end
 
     def decode_hex_escape(hex)
