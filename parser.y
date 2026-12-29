@@ -9,17 +9,8 @@ class Parselly::Parser
         CHILD ADJACENT SIBLING DESCENDANT COLUMN
         EQUAL INCLUDES DASHMATCH
         PREFIXMATCH SUFFIXMATCH SUBSTRINGMATCH
-        MINUS PIPE
+        MINUS PIPE SIGN NTH_IDENT NTH_OFFSET
 
-  # Precedence rules to resolve shift/reduce conflicts in an_plus_b grammar
-  # These rules ensure that in patterns like "2n+1" or "n-3", the operators
-  # (+/-) are shifted rather than reducing early. This allows proper parsing
-  # of An+B notation used in :nth-child() and similar pseudo-classes.
-  # Lower precedence comes first
-  prechigh
-    left ADJACENT MINUS  # In an_plus_b context, shift these operators
-    nonassoc IDENT       # Prevent premature reduction when IDENT follows NUMBER
-  preclow
 rule
   selector_list
     : complex_selector (COMMA complex_selector)*
@@ -270,7 +261,7 @@ rule
     | COLON IDENT LPAREN any_value RPAREN
       {
         fn = Node.new(:pseudo_function, token_value(val[1]), token_position(val[0]), raw_value: token_raw(val[1]), prefix: ':')
-        fn.add_child(normalize_pseudo_argument(fn.value, val[3]))
+        fn.add_child(val[3])
         result = fn
       }
     ;
@@ -298,7 +289,7 @@ rule
     ;
 
   nth_of_value
-    : nth_of_an_plus_b OF selector_list
+    : an_plus_b OF selector_list
       {
         result = Node.new(:nth_selector_argument, nil, val[0].position)
         result.add_child(val[0])
@@ -306,84 +297,31 @@ rule
       }
     ;
 
-  nth_of_an_plus_b
-    : an_plus_b
-      { result = val[0] }
-    | IDENT
-      {
-        value = token_value(val[0])
-        unless value =~ AN_PLUS_B_REGEX
-          raise Parselly::SyntaxError, parse_error("Parse error: invalid An+B value '#{value}'", token_position(val[0]))
-        end
-
-        result = Node.new(:an_plus_b, value, token_position(val[0]), raw_value: token_raw(val[0]))
-      }
+  an_plus_b
+    : nth_integer
+      { result = Node.new(:an_plus_b, val[0].join, token_position(val[0].first)) }
+    | nth_integer IDENT nth_offset?
+      { result = Node.new(:an_plus_b, val.join, token_position(val[0].first)) }
+    | NTH_IDENT nth_offset?
+      { result = Node.new(:an_plus_b, val.join, token_position(val[0])) }
+    | SIGN IDENT nth_offset?
+      { result = Node.new(:an_plus_b, val.join, token_position(val[0])) }
+    | IDENT nth_offset
+      { result = Node.new(:an_plus_b, val.join, token_position(val[0])) }
     ;
 
-  an_plus_b
-    # Positive coefficient cases
-    : NUMBER IDENT ADJACENT NUMBER
-      {
-        # Handle 'An+B' like '2n+1'
-        result = Node.new(:an_plus_b, "#{token_value(val[0])}#{token_value(val[1])}+#{token_value(val[3])}", token_position(val[0]))
-      }
-    | NUMBER IDENT MINUS NUMBER
-      {
-        # Handle 'An-B' like '2n-1'
-        result = Node.new(:an_plus_b, "#{token_value(val[0])}#{token_value(val[1])}-#{token_value(val[3])}", token_position(val[0]))
-      }
-    | NUMBER IDENT
-      {
-        # Handle 'An' like '2n' or composite like '2n-1' (when '-1' is part of IDENT)
-        result = Node.new(:an_plus_b, "#{token_value(val[0])}#{token_value(val[1])}", token_position(val[0]))
-      }
-    | IDENT ADJACENT NUMBER
-      {
-        # Handle 'n+B' like 'n+5' or keywords followed by offset (rare but valid)
-        result = Node.new(:an_plus_b, "#{token_value(val[0])}+#{token_value(val[2])}", token_position(val[0]))
-      }
-    | IDENT MINUS NUMBER
-      {
-        # Handle 'n-B' like 'n-3'
-        result = Node.new(:an_plus_b, "#{token_value(val[0])}-#{token_value(val[2])}", token_position(val[0]))
-      }
-    # Negative coefficient cases
-    | MINUS NUMBER IDENT ADJACENT NUMBER
-      {
-        # Handle '-An+B' like '-2n+1'
-        result = Node.new(:an_plus_b, "-#{token_value(val[1])}#{token_value(val[2])}+#{token_value(val[4])}", token_position(val[0]))
-      }
-    | MINUS NUMBER IDENT MINUS NUMBER
-      {
-        # Handle '-An-B' like '-2n-1'
-        result = Node.new(:an_plus_b, "-#{token_value(val[1])}#{token_value(val[2])}-#{token_value(val[4])}", token_position(val[0]))
-      }
-    | MINUS NUMBER IDENT
-      {
-        # Handle '-An' like '-2n' or composite like '-2n+1' (when '+1' is part of IDENT)
-        result = Node.new(:an_plus_b, "-#{token_value(val[1])}#{token_value(val[2])}", token_position(val[0]))
-      }
-    | MINUS IDENT ADJACENT NUMBER
-      {
-        # Handle '-n+B' like '-n+3'
-        result = Node.new(:an_plus_b, "-#{token_value(val[1])}+#{token_value(val[3])}", token_position(val[0]))
-      }
-    | MINUS IDENT MINUS NUMBER
-      {
-        # Handle '-n-B' like '-n-2'
-        result = Node.new(:an_plus_b, "-#{token_value(val[1])}-#{token_value(val[3])}", token_position(val[0]))
-      }
-    | MINUS IDENT
-      {
-        # Handle '-n' or composite like '-n+3' (when '+3' is part of IDENT)
-        result = Node.new(:an_plus_b, "-#{token_value(val[1])}", token_position(val[0]))
-      }
-    # Simple cases
-    | NUMBER
-      {
-        # Handle just a number like '3'
-        result = Node.new(:an_plus_b, token_value(val[0]).to_s, token_position(val[0]))
-      }
+  nth_integer
+    : NUMBER
+      { result = val }
+    | SIGN NUMBER
+      { result = val }
+    ;
+
+  nth_offset
+    : SIGN NUMBER
+      { result = val }
+    | NTH_OFFSET
+      { result = val }
     ;
 
   relative_selector_list
@@ -415,7 +353,7 @@ require 'set'
 CAN_END_COMPOUND = Set[:IDENT, :STAR, :RPAREN, :RBRACKET, :NUMBER].freeze
 CAN_START_COMPOUND = Set[:IDENT, :STAR, :DOT, :HASH, :LBRACKET, :COLON].freeze
 NTH_PSEUDO_NAMES = Set['nth-child', 'nth-last-child', 'nth-of-type', 'nth-last-of-type', 'nth-col', 'nth-last-col'].freeze
-AN_PLUS_B_REGEX = /\A(?:even|odd|[+-]?\d*n(?:[+-]\d+)?|\d+)\z/i.freeze
+AN_PLUS_B_REGEX = /\A(?:even|odd|[+-]?(?:\d*n(?:[+-]\d+)?|\d+))\z/i.freeze
 SELECTOR_LIST_PSEUDO_NAMES = Set['is', 'where', 'not'].freeze
 RELATIVE_SELECTOR_LIST_PSEUDO_NAMES = Set['has'].freeze
 LEGACY_PSEUDO_ELEMENT_NAMES = Set['before', 'after', 'first-line', 'first-letter'].freeze
@@ -609,18 +547,31 @@ def preprocess_tokens!
 
   tokens = []
   previous = nil
-  in_nth_formula = false
+  nth_name = nil
   @tokens.each_with_index do |token, index|
     case token.type
     when :LPAREN
-      in_nth_formula = previous&.type == :IDENT && %w[nth-child nth-last-child].include?(pseudo_name(previous.value))
+      name = pseudo_name(previous.value) if previous&.type == :IDENT
+      nth_name = NTH_PSEUDO_NAMES.include?(name) ? name : nil
     when :RPAREN
-      in_nth_formula = false
+      nth_name = nil
+    when :ADJACENT, :MINUS
+      if nth_name && previous.type == :LPAREN
+        token.type = :SIGN unless token_gap?(token, @tokens[index + 1])
+      elsif token.type == :MINUS || @tokens[index + 1].type == :NUMBER
+        token.type = :SIGN
+      end
+    when :NUMBER
+      if nth_name && /\A-?n-\z/i.match?(previous.value.to_s)
+        token.type = :NTH_OFFSET
+      end
     when :IDENT
-      if in_nth_formula && token.value.to_s.casecmp?('of') &&
-         token_gap?(previous, token) && token_gap?(token, @tokens[index + 1])
+      if nth_name && previous.type == :LPAREN
+        token.type = :NTH_IDENT
+      elsif nth_name && token.value.to_s.casecmp?('of') && %w[nth-child nth-last-child].include?(nth_name) &&
+            token_gap?(previous, token) && token_gap?(token, @tokens[index + 1])
         token.type = :OF
-        in_nth_formula = false
+        nth_name = nil
       end
     end
 
@@ -710,29 +661,6 @@ def validate_max_depth!(node)
     end
     current.children.each { |child| stack << [child, depth + 1] }
   end
-end
-
-def normalize_pseudo_argument(name, argument)
-  return argument unless NTH_PSEUDO_NAMES.include?(pseudo_name(name))
-  return argument unless argument&.type == :selector_list
-
-  an_plus_b_value = extract_an_plus_b_value(argument)
-  return argument unless an_plus_b_value
-
-  Node.new(:an_plus_b, an_plus_b_value, argument.position, raw_value: an_plus_b_value)
-end
-
-def extract_an_plus_b_value(selector_list_node)
-  return nil unless selector_list_node.children.size == 1
-
-  seq = selector_list_node.children.first
-  return nil unless seq.type == :simple_selector_sequence && seq.children.size == 1
-
-  type_sel = seq.children.first
-  return nil unless type_sel.type == :type_selector
-
-  value = type_sel.value
-  value if value =~ AN_PLUS_B_REGEX
 end
 
 def next_token

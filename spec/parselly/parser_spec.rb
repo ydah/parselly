@@ -147,6 +147,31 @@ RSpec.describe Parselly::Parser do
       expect(keyword_argument.children.first.value).to eq('even')
     end
 
+    it 'normalizes signed indices and whitespace around the offset' do
+      ['+n', '-2', '+3', '+2n + 1', 'n- 2', '2n- 1', '-n- 2', '+N- 3', '-2N - 4'].each do |formula|
+        normalized = formula.delete(' ')
+        ast = parser.parse(":nth-of-type(#{formula})")
+        expect(ast.find_all(:an_plus_b).first.value).to eq(normalized)
+        expect(ast.to_selector).to eq(":nth-of-type(#{normalized})")
+
+        filtered = parser.parse(":nth-last-child(#{formula} of .item)")
+        expect(filtered.to_selector).to eq(":nth-last-child(#{normalized} of .item)")
+        expect(filtered.specificity).to eq([0, 2, 0])
+      end
+    end
+
+    it 'rejects separated signs, split numbers, decimals and doubled signs' do
+      ['- n', '- 2n', '+ n', '+ 2', '2 n', 'n-1 2', '+1.5', '--n', '++2', '+-n', 'n + -2', 'n - +3'].each do |formula|
+        expect { parser.parse(":nth-child(#{formula})") }.to raise_error(Parselly::SyntaxError), formula
+      end
+    end
+
+    it 'distinguishes An+B signs from sibling combinators and hyphenated identifiers' do
+      selector = ':has(+ n, a + b, .-item + :nth-child(+n))'
+      expect(parser.parse(selector).to_selector).to eq(selector)
+      expect(parser.parse(':future(-2n+1)').to_selector).to eq(':future(-2n+1)')
+    end
+
     it 'supports functional pseudo-elements and column combinators' do
       pseudo_element = parser.parse('::slotted(.item)')
       columns = parser.parse('col || td')
