@@ -38,6 +38,12 @@ RSpec.describe Parselly::Lexer do
     end
 
     context 'with operators' do
+      it 'preserves the spelling of two-character operators' do
+        operators = %w[~= |= ^= $= *= ||]
+        tokens = described_class.new(operators.join(' ')).tokenize
+        expect(tokens.map(&:value)).to eq(operators + [nil])
+      end
+
       let(:input) { '>' }
 
       it 'tokenizes child combinator' do

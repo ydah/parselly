@@ -101,16 +101,7 @@ module Parselly
       '*=' => :SUBSTRINGMATCH
     }.freeze
 
-    MULTI_CHAR_TOKENS = {
-      '~=' => :INCLUDES,
-      '|=' => :DASHMATCH,
-      '^=' => :PREFIXMATCH,
-      '$=' => :SUFFIXMATCH,
-      '*=' => :SUBSTRINGMATCH,
-      '||' => :COLUMN
-    }.freeze
-
-    SINGLE_CHAR_OPERATOR_REGEX = /[|>+~\[\]():,.#*=-]/.freeze
+    OPERATOR_REGEX = Regexp.union(TOKENS.keys.sort_by(&:length).reverse).freeze
     WHITESPACE_REGEX = /[ \t\n\r\f]+/.freeze
     COMMENT_REGEX = %r{/\*[^*]*\*+(?:[^/*][^*]*\*+)*/}.freeze
     ESCAPE_SEQUENCE = /\\(?:[0-9a-fA-F]{1,6}[ \t\n\r\f]?|[^\n\r\f])/.freeze
@@ -158,8 +149,9 @@ module Parselly
           @tokens << build_token(:NUMBER, value, start_position)
         elsif (value = scan_identifier(start_position))
           @tokens << build_token(:IDENT, value, start_position)
-        elsif (type = scan_operator)
-          @tokens << build_token(type, @scanner.matched, start_position)
+        elsif (operator = @scanner.scan(OPERATOR_REGEX))
+          @column += operator.length
+          @tokens << build_token(TOKENS.fetch(operator), operator, start_position)
         else
           char = @scanner.getch
           raise_lexer_error("Unexpected character: #{char}", start_position)
@@ -220,30 +212,14 @@ module Parselly
         if @scanner.scan(WHITESPACE_REGEX)
           update_position(@scanner.matched)
         elsif @scanner.peek(2) == '/*'
-          pos = { line: @line, column: @column, offset: @scanner.pos }
           unless @scanner.scan(COMMENT_REGEX)
-            raise_lexer_error('Unterminated comment', pos)
+            raise_lexer_error('Unterminated comment', current_position)
           end
           update_position(@scanner.matched)
         else
           break
         end
       end
-    end
-
-    def scan_operator
-      two_chars = @scanner.peek(2)
-      if (token = MULTI_CHAR_TOKENS[two_chars])
-        @scanner.pos += 2
-        update_position(two_chars)
-        return token
-      end
-
-      return unless @scanner.scan(SINGLE_CHAR_OPERATOR_REGEX)
-
-      char = @scanner.matched
-      update_position(char)
-      TOKENS[char]
     end
 
     def scan_string(position)

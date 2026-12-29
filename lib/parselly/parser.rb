@@ -691,9 +691,8 @@ def parse(input, tolerant: false, max_length: nil, max_tokens: nil, max_depth: n
     raise Parselly::ParseError, error
   end
 
-  @lexer = Parselly::Lexer.new(input)
   begin
-    @tokens = @lexer.tokenize
+    @tokens = Parselly::Lexer.new(input).tokenize
   rescue Parselly::ParseError, RuntimeError => e
     if tolerant
       @errors << parse_error_from_exception(e)

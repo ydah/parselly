@@ -36,6 +36,20 @@ RSpec.describe Parselly do
       expect(result.ast).to be_nil
     end
 
+    it 'handles invalid input encoding like other lexer errors' do
+      input = "\xFF".b.force_encoding(Encoding::UTF_8)
+      expect { described_class.parse(input) }.to raise_error(Parselly::LexError)
+
+      result = described_class.parse(input, tolerant: true)
+      expect(result.ast).to be_nil
+      expect(result.first_error).to include(line: 1, column: 1, offset: 0)
+    end
+
+    it 'reports the original byte offset for an unterminated comment' do
+      result = described_class.parse("あ\r\n/*", tolerant: true)
+      expect(result.first_error).to include(line: 2, column: 1, offset: 5)
+    end
+
     it 'normalizes non-string input errors' do
       expect { described_class.parse(nil) }.to raise_error(Parselly::ParseError, /Input must be a String/)
 
