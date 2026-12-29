@@ -35,7 +35,7 @@ Requires Ruby 2.7 or newer.
 
 ## Usage
 
-These examples follow `main`. Some features, including `relative: true`, are unreleased.
+These examples follow `main`. Some features, including `relative: true` and `source_range`, are unreleased.
 
 ```ruby
 require 'parselly'
@@ -78,6 +78,29 @@ list.to_selector
 list.specificities
 #=> [[0, 0, 1], [0, 3, 0]]
 ```
+
+### Finding nodes in the source
+
+Use `find_all` with a node type or a block. The arguments of `:dir()`, `:state()`, `:lang()` and `::part()` are separate `:argument` nodes, so their names stay out of `type_names`.
+
+```ruby
+source = 'button:dir(rtl):state(open)::part(icon label)'
+ast = Parselly.parse(source)
+ast.type_names
+#=> ["button"]
+
+part = ast.find_all(:pseudo_element_function).first
+part.children.map(&:value)
+#=> ["icon", "label"]
+
+source.byteslice(part.source_range)
+#=> "::part(icon label)"
+
+ast.find_all { |node| node.value == 'state' }.first.to_selector
+#=> ":state(open)"
+```
+
+`source_range` covers the entire node in the original input, with an exclusive byte end. It stays the same after edits and can be `nil` on manually created nodes. The `position` hash describes the opening token. For a recovered list, the range spans the first through last surviving selectors and can include invalid text between them.
 
 ### Errors and limits
 
