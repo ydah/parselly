@@ -35,7 +35,7 @@ Requires Ruby 2.7 or newer.
 
 ## Usage
 
-These examples follow `main`. Some features, including `relative: true`, `nesting: true` and `source_range`, are unreleased.
+These examples use Parselly 1.4.0 or later.
 
 ```ruby
 require 'parselly'
